@@ -45,6 +45,14 @@ class TestLoad(unittest.TestCase):
         self.assertEqual([r[1] for r in a['events']], [23, 2, 2, 2])
         self.assertEqual(sum(r[2]>=30000 for r in a['events']), 2)
 
+    def test_session_boundary_across_midnight_and_timezones(self):
+        times = ['2024-03-31T23:59:00Z', '2024-04-01T02:31:00+02:00',
+                 '2024-04-01T01:03:00.001Z', '2024-04-01T01:03:00.001Z']
+        rows = [(stamp, 120000, *self.rows[0][2:]) for stamp in times]
+        events = dashboard.load_data(self.csvfile(rows), 'UTC')['events']
+        self.assertEqual([r[6] for r in events], [0, 0, 1, 1])
+        self.assertEqual([r[0] for r in events], [0, 1, 1, 1])
+
     def test_columns_and_encoding(self):
         fields = tuple(reversed(dashboard.FIELDS)) + ('unused',)
         path = self.csvfile([tuple(reversed(r))+('ignored',) for r in self.rows], fields, 'utf-8')

@@ -71,7 +71,7 @@ Il preparatore conserva solo musica con durata positiva. Confronta tutte le regi
 | `build_report(data,output)` | Legge template/CSS/JS e libreria Plotly installata; sostituisce i quattro segnaposto; crea cartella e scrive l'HTML autonomo. |
 | `main()` | Interpreta input, output, fuso; impedisce di scrivere sul file sorgente; segnala errori di input, stampa origine, conteggi, minuti e destinazione. |
 
-Il payload contiene `first`, `last` (date locali), `zone`, `totalMs`, `artists` (nomi), `tracks` ([URI,titolo,artista]), `albums` ([titolo,artista]), `events` (righe [indice giorno, ora locale, ms, id brano, id artista, id album]). Indici a base zero; il giorno 0 è la prima data. Gli ID sono interni, non ID Spotify. La conversione non conserva nel report il timestamp preciso al secondo, ma il CSV/SQLite sì. A parità di timestamp si conserva l'ordine delle righe CSV o rowid. Vengono caricati gli eventi in memoria e ordinati: O(n log n) nel caso generale, memoria O(n) più dizionari. Le due fonti producono lo stesso payload se hanno gli stessi record e lo stesso ordine per timestamp uguali.
+Il payload contiene `first`, `last` (date locali), `zone`, `totalMs`, `artists` (nomi), `tracks` ([URI,titolo,artista]), `albums` ([titolo,artista]), `events` (righe [indice giorno, ora locale, ms, id brano, id artista, id album, id sessione stimata]). Indici a base zero; il giorno 0 è la prima data. Gli ID sono interni, non ID Spotify. Il generatore assegna un progressivo di sessione quando la pausa stimata tra due eventi supera i 30 minuti. La conversione non conserva nel report il timestamp preciso al secondo, ma il CSV/SQLite sì. A parità di timestamp si conserva l'ordine delle righe CSV o rowid. Vengono caricati gli eventi in memoria e ordinati: O(n log n) nel caso generale, memoria O(n) più dizionari. Le due fonti producono lo stesso payload se hanno gli stessi record e lo stesso ordine per timestamp uguali.
 
 Dipendenze: `plotly` fornisce il bundle JS locale; `tzdata` rende disponibili i fusi IANA anche su Windows; nessuna dipendenza da pandas o da SQLite esterno (sqlite3 è incluso in Python). `dashboard.html` definisce intestazione, filtri, schede, pannello e metodologia; `dashboard.css` definisce layout responsivo, tabelle, tipografia e stati; `dashboard.js` gestisce calcoli e interazioni. Modificare i sorgenti e rigenerare l'HTML, non modificare direttamente il file generato.
 
@@ -106,16 +106,19 @@ Il calendario usa date già localizzate in Python. `dayIndex`, `dateOf`, `iso` c
 | `renderRankings` | Controlli per entità, metrica e N; grafico e tabella. |
 | `diversity` | Calcola varietà, novità, ripetizioni, Shannon, exp(H), Gini e quota Top 10. |
 | `jaccard` | Scorre le chiavi dell'insieme minore e divide l'intersezione per l'unione. |
+| `entityPeriods` | Riusa le mappe annuali o costruisce su richiesta quelle mensili per la categoria scelta. Conserva periodi vuoti ed estremi parziali. |
+| `periodDiversityCharts`, `discoveryBreakdown` | Conteggi distinti e ripartizione delle novità, incluse le prime comparse dell’artista dei brani nuovi. |
+| `profileStats`, `renderArtistProfile` | Scheda individuale, ripartizioni e conteggio degli altri artisti una volta per sessione condivisa nel periodo. |
 | `renderDiversity` | Distribuzione delle riproduzioni per brano, indicatori di diversità per periodo e anno, varietà a barre, scoperte in conteggi o percentuali sui totali distinti, grafici e matrice Jaccard. |
 | `renderArtists` | Usa il periodo comune e offre indicatore, aggregazione e selezione degli artisti. |
 | `artistList`, `artistChips` | Ricerca, visualizza selezioni e gestisce limite 30 artisti. |
 | `validateRange` | Controlla gli estremi inclusivi del periodo generale. |
 | `renderArtistResults` | Ricerca binaria e scansione separata degli eventi di ogni artista, costruzione di serie complete e CSV. |
-| `renderAnnualRankings` | Top 10 per anno, unione delle entità, serie di posizione e volume, tabella e CSV. |
+| `renderRankingEvolution` | Top 10 per anno o mese, posizioni, volumi e quote sul totale, tabella e CSV. |
 
 ### Interfaccia e sicurezza dell'export
 
-`render` aggiorna il titolo. `kpis` e `card` collocano le note accanto ai dati. Le due viste di Classifiche usano `renderRankings` e `renderAnnualRankings`, con entità e metrica condivise. `artistLeaders` calcola i pesi tra le due date incluse, conservandoli in cache finché restano invariate date e metrica. Il filtro del periodo resta visibile in tutte le schede. Graduatoria, serie e CSV degli artisti usano gli stessi estremi di calendario. La navigazione aggiorna aria-selected, aria-labelledby e tabindex e gestisce frecce, Home ed End. I pesi complessivi degli artisti sono precalcolati una sola volta in `artistMs` prima dell’ordinamento iniziale.
+`render` aggiorna il titolo. `kpis` e `card` collocano le note accanto ai dati. Le due viste di Classifiche usano `renderRankings` e `renderRankingEvolution`, con entità e metrica condivise. `artistLeaders` calcola i pesi tra le due date incluse, conservandoli in cache finché restano invariate date e metrica. Il filtro del periodo resta visibile in tutte le schede. Graduatoria, serie e CSV degli artisti usano gli stessi estremi di calendario. La navigazione aggiorna aria-selected, aria-labelledby e tabindex e gestisce frecce, Home ed End. I pesi complessivi degli artisti sono precalcolati una sola volta in `artistMs` prima dell’ordinamento iniziale.
 
 
 | Funzione | Compito |

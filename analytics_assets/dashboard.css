@@ -40,9 +40,9 @@ nav button:focus-visible { outline-color: #b6a2ff; outline-offset: 1px }
 .icon-1 { background: currentColor; clip-path: polygon(0 76%,32% 36%,54% 54%,89% 7%,100% 16%,56% 73%,34% 55%,9% 85%) }
 .icon-2 { border-radius: 50%; border: 1.8px solid currentColor }
 .icon-2::before { content: ''; position: absolute; left: 6px; top: 2px; width: 4px; height: 5px; border: solid currentColor; border-width: 0 0 1.7px 1.7px }
-.icon-3 { background: linear-gradient(currentColor 0 0) 0 2px / 16px 2px, linear-gradient(currentColor 0 0) 0 7px / 12px 2px, linear-gradient(currentColor 0 0) 0 12px / 8px 2px; background-repeat: no-repeat }
-.icon-4::before,.icon-4::after { content: ''; position: absolute; width: 9px; height: 9px; border: 1.6px solid currentColor; border-radius: 50% }
-.icon-4::after { bottom: 0; right: 0 }
+.icon-4 { background: linear-gradient(currentColor 0 0) 0 2px / 16px 2px, linear-gradient(currentColor 0 0) 0 7px / 12px 2px, linear-gradient(currentColor 0 0) 0 12px / 8px 2px; background-repeat: no-repeat }
+.icon-3::before,.icon-3::after { content: ''; position: absolute; width: 9px; height: 9px; border: 1.6px solid currentColor; border-radius: 50% }
+.icon-3::after { bottom: 0; right: 0 }
 .icon-5::before { content: ''; position: absolute; border: 1.7px solid currentColor; width: 5px; height: 5px; left: 4px; border-radius: 50% }
 .icon-5::after { content: ''; position: absolute; border: 1.7px solid currentColor; border-radius: 9px 9px 2px 2px; left: 1px; bottom: 0; width: 11px; height: 5px }
 @media (min-width:951px) and (min-height:670px) {
@@ -51,12 +51,12 @@ nav button:focus-visible { outline-color: #b6a2ff; outline-offset: 1px }
 .workspace { margin-left: var(--rail-width); min-width: 0 }
 .workspace-content { max-width: 1550px; margin: auto; padding: clamp(25px,3vw,48px) clamp(22px,3.2vw,55px) 48px }
 #viewTitle { font-size: clamp(1.95rem,3vw,2.85rem); line-height: 1.1; font-weight: 670; letter-spacing: -.054em; margin: 0 0 21px }
-.filterbox { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; padding: 12px 16px; margin: 0 0 23px; border: 1px solid #c9dcd8; border-inline-start: 4px solid #268574; border-radius: 12px; background: #fff }
+.filterbox { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; padding: 14px 18px; margin: 0 0 23px; border: 1px solid #b5d5c9; border-inline-start: 5px solid var(--accent); border-radius: 12px; background: #e6f4ee }
 .filterbox .controls { align-items: center; margin: 0 }
 .controls { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px 14px; margin: 0 0 18px }
-.controls label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: .815rem; font-weight: 590; color: var(--muted) }
+.controls label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: .875rem; font-weight: 650; color: #284a48 }
 .filterbox label { flex-direction: row; align-items: center; gap: 9px }
-.filterbox label:has(#preset) { color: var(--ink); font-weight: 670; font-size: .9rem }
+.filterbox label:has(#preset) { color: #164c43; font-weight: 720; font-size: 1rem }
 #rangeInfo { color: var(--muted); font-size: .825rem; font-variant-numeric: tabular-nums }
 button,input,select { min-height: 40px; padding: 8px 12px; border: 1px solid #c8d5d9; border-radius: 8px; background-color: #fff; color: var(--ink); font-size: .875rem }
 select { appearance: none; max-width: 100%; padding-right: 32px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='m3 4.5 3 3 3-3' fill='none' stroke='%2354667b' stroke-linecap='round' stroke-width='1.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 11px center }
@@ -121,7 +121,7 @@ td.long,.rankcell { white-space: normal; min-width: 155px; max-width: 290px }.ra
 .switch button { min-height: 34px; background: transparent; border: 0; color: var(--muted); font-size: .835rem; border-radius: 7px }
 .switch button[aria-pressed=true] { color: #154e44; background: #fff; box-shadow: 0 1px 4px #26443822 }
 #panel>.switch { margin: 0 0 14px }
-#panel>.controls { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 11px 15px }
+#panel>.controls,#rankingForm { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 11px 15px }
 .selector>.controls { padding-bottom: 16px; border-bottom: 1px solid var(--line) }
 .artistbox { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px }
 #artistSearch { display: block; width: 100%; margin: 10px 0 6px }
@@ -166,5 +166,21 @@ td.long,.rankcell { white-space: normal; min-width: 155px; max-width: 290px }.ra
   .overview-primary .kpis { grid-template-columns: repeat(2,minmax(0,1fr)) }
   .card { padding: 16px 13px }.note { font-size:.82rem }
   .switch { max-width: 100% }
-  .controls label:has(#annualRankingSeries) { flex: 1 1 100% }
+  .controls label:has(#evolutionSeries) { flex: 1 1 100% }
 }
+
+.period-steps { display: inline-flex; gap: 3px }
+.period-steps button { width: 38px; min-height: 40px; padding: 0; font-size: 1.4rem; line-height: 1; color: var(--accent); border-color: #aac8bd }
+.period-steps button:hover:enabled { background: #f1fbf6 }
+.profile-heading { margin: 0 0 14px; font-size: clamp(1.35rem,2.1vw,1.9rem); letter-spacing: -.035em }
+.profile-metrics .kpis { grid-template-columns: repeat(auto-fit,minmax(min(150px,100%),1fr)) }
+.profile-metrics .kpi { background: var(--soft); border-color: #d3e6dc }
+.profile-dates .kpi b { font-size: clamp(1.05rem,1.4vw,1.4rem); letter-spacing: -.025em }
+#profileQuery { width: min(320px,100%) }
+#profileForm { margin-bottom: 16px }
+.card>.controls { margin: 12px 0 }
+
+.profile-distribution { margin: 18px 0 12px }
+.leaders.shares li { padding-left: 0 }
+.leaders.shares li::before { content: none }
+.leaders.shares .leader-track i { background: var(--accent) }

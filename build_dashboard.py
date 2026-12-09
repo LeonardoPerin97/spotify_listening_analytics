@@ -19,7 +19,7 @@ import csv
 import json
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timezone as utc_timezone
+from datetime import datetime, timedelta, timezone as utc_timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -83,7 +83,7 @@ def load_data(path, timezone):
     """Valida gli eventi e costruisce lo stesso payload per entrambi i formati.
 
     Ogni evento diventa [indice giorno, ora locale, millisecondi, id brano,
-    id artista, id album]. Gli ID interi sono soltanto indici interni al report.
+    id artista, id album, id sessione stimata]. Gli ID interi sono soltanto indici interni al report.
     Brani: URI; artisti: nome esatto; album: coppia (artista, titolo album).
     Il nome più recente associato a un URI è usato come etichetta del brano.
     Non si aggregano o rimuovono eventi, nemmeno se sembrano identici.
@@ -121,7 +121,15 @@ def load_data(path, timezone):
             values.append(label)
         return mapping[key]
 
+    previous_end = None
+    session_id = 0
     for stamp, ms, uri, title, artist, album in parsed:
+        # L'inizio è stimato dalla durata. Operiamo in UTC anche a cavallo del cambio d'ora.
+        if previous_end is not None:
+            elapsed_ms = (stamp - previous_end) / timedelta(milliseconds=1)
+            if elapsed_ms - ms > 30 * 60 * 1000:
+                session_id += 1
+        previous_end = stamp
         local = stamp.astimezone(zone)
         day = local.date()
         if first_day is None:
@@ -134,7 +142,7 @@ def load_data(path, timezone):
         ti = get_id(uri, track_ids, tracks, [uri, title, artist])
         tracks[ti] = [uri, title, artist]
         li = get_id((artist, album), album_ids, albums, [album, artist])
-        events.append([(day - first_day).days, local.hour, ms, ti, ai, li])
+        events.append([(day - first_day).days, local.hour, ms, ti, ai, li, session_id])
         total_ms += ms
     return dict(first=first_day.isoformat(), last=last_day.isoformat(), zone=timezone,
                 artists=artists, tracks=tracks, albums=albums, events=events,

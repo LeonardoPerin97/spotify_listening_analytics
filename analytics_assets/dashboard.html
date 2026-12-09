@@ -17,6 +17,7 @@
     <form id="periodForm" class="controls">
       <label>Periodo di analisi<select id="preset"><option value="all">Intero storico</option><option value="year">Anno</option><option value="month">Mese</option><option value="custom">Date personalizzate</option></select></label>
       <label id="yearWrap" hidden>Anno<select id="year"></select></label><label id="monthWrap" hidden>Mese<select id="month"></select></label>
+      <div id="periodSteps" class="period-steps" hidden><button type="button" id="prevPeriod" aria-label="Periodo precedente" title="Periodo precedente">‹</button><button type="button" id="nextPeriod" aria-label="Periodo successivo" title="Periodo successivo">›</button></div>
       <label id="startWrap" hidden>Dal<input id="start" type="date"></label><label id="endWrap" hidden>Al<input id="end" type="date"></label>
       <button id="apply" type="submit" class="primary" hidden>Applica</button><button id="reset" type="button" hidden>Ripristina</button>
     </form><span id="rangeInfo" class="small" aria-live="polite"></span><div id="globalError" class="error" role="alert"></div>

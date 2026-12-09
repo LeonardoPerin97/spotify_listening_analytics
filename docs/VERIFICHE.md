@@ -10,7 +10,7 @@ Dalla cartella del progetto, dopo avere installato requirements:
 python -m unittest discover -s tests -v
 ```
 
-I sette test del caricamento verificano priorità CSV/SQLite; equivalenza fra fonti con righe duplicate, offset e cambio ora legale; colonne riordinate e aggiuntive, UTF-8 senza BOM e quoting; rifiuto di durate invalide, URI non musicali o vuoti, date prive di offset; intestazioni mancanti/duplicate; dataset vuoto; escaping JSON. Le fixture sono sintetiche, non includono la cronologia personale.
+Gli otto test del caricamento verificano priorità CSV/SQLite; equivalenza fra fonti con righe duplicate, offset e cambio ora legale; colonne riordinate e aggiuntive, UTF-8 senza BOM e quoting; rifiuto di durate invalide, URI non musicali o vuoti, date prive di offset; intestazioni mancanti/duplicate; dataset vuoto, escaping JSON e soglia delle sessioni tra mezzanotte e fusi diversi. Le fixture sono sintetiche, non includono la cronologia personale.
 
 I cinque test del preparatore verificano i percorsi predefiniti `data/raw/` e `data/processed/`, la ricerca nelle sottocartelle, la lettura da ZIP con output personalizzato, la conservazione dei duplicati su richiesta e i messaggi per input assenti.
 
@@ -44,3 +44,5 @@ La riorganizzazione viene controllata anche attraverso il cambio effettivo fra l
 `tests/test_run_pipeline.py` verifica il riuso dei risultati, l’esecuzione completa, i cambiamenti ai dati e ai sorgenti, la rimozione di JSON, gli aggiornamenti con data invariata, la gestione degli errori, il recupero della preparazione riuscita, i parametri del launcher e l’apertura del browser. Verifica inoltre la protezione degli aggiornamenti simultanei.
 
 Il test JavaScript controlla l’intervallo delle date in tutte le sei schede, anche sull’intero storico, e la distribuzione dei conteggi per brano. Verifica sia la somma delle frequenze, uguale al numero di brani distinti, sia la somma ponderata dei conteggi, uguale alle riproduzioni del periodo. Include periodi vuoti e riproduzioni inferiori a 30 secondi.
+
+Le nuove verifiche coprono il passaggio da gennaio a dicembre e viceversa, gli estremi parziali, la quota fuori Top 10 e i mesi senza ascolti. Per un brano nuovo controllano la prima comparsa del suo artista anche prima dell’inizio del filtro. Per la scheda artista verificano le ore per anno, l’assenza di ascolti e il conteggio di un altro artista una sola volta nella stessa sessione.

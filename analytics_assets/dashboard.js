@@ -62,16 +62,24 @@ const state = {
   rankingView: 'period',
   diversityMetric: 2,
   jaccardEntity: 0,
-  discoveryScale: 'count',
+  richnessEntity: 0,
+  richnessGrain: 'year',
+  discoveryEntity: 0,
+  discoveryGrain: 'year',
+  discoveryScale: 'share',
+  rankingGrain: 'year',
+  artistView: 'comparison',
+  profileArtist: allArtistOrder[0],
+  profileMetric: 0,
   artistMetric: 2,
   artistAggregation: 'month',
   selectedArtists: new Set(allArtistOrder.slice(0, 3)),
   artistSearchQuery: '',
   artistListScope: 'top',
-  annualRankingSeries: 'recent'
+  rankingSeries: 'recent'
 };
-const tabNames=['Panoramica','Nel tempo','Abitudini','Classifiche','Diversità','Artisti'];
-const viewTitles=['Panoramica','Ascolti nel tempo','Abitudini di ascolto','Classifiche','Diversità e scoperta','Confronto tra artisti'];
+const tabNames=['Panoramica','Nel tempo','Abitudini','Diversità','Classifiche','Artisti'];
+const viewTitles=['Panoramica','Ascolti nel tempo','Abitudini di ascolto','Diversità e scoperta','Classifiche','Artisti'];
 const vec=()=>[0,0,0];
 function add(v,ms){v[0]++;if(ms>=30000)v[1]++;v[2]+=ms;}
 function addVec(v,b){for(let i=0;i<3;i++)v[i]+=b[i];}
@@ -82,7 +90,7 @@ function metricHoverFormat(metric, average = false) {
 }
 function metricLabel(m){return metrics[m];}
 // In caso di titoli/artisti uguali con URI differenti, mantieni etichette
-// distinguibili anche nelle legende e nelle classifiche annuali.
+// distinguibili anche nelle legende e nelle classifiche per periodo.
 const trackLabels=DATA.tracks.map(t=>t[1]+' — '+t[2]);
 const labelCounts=new Map();trackLabels.forEach(l=>labelCounts.set(l,(labelCounts.get(l)||0)+1));
 function getLabel(e,id){if(e===0)return DATA.artists[id];if(e===1){const l=trackLabels[id];return labelCounts.get(l)>1?l+' ['+DATA.tracks[id][0].split(':').at(-1)+']':l;}return DATA.albums[id][0]+' — '+DATA.albums[id][1];}
@@ -112,13 +120,47 @@ function analyse(lo,hi){
   }
   cache={lo,hi,total,daily,heat,maps,annual,durations,repeat};return cache;
 }
+// Serie contigue entro il filtro, compresi mesi vuoti ed estremi parziali.
+function entityPeriods(a, entity, grain) {
+  a.periodCache ??= new Map();
+  const key = grain + entity;
+  if (a.periodCache.has(key)) return a.periodCache.get(key);
+  const periods = new Map();
+  for (let day = a.lo; day <= a.hi; day++) {
+    const label = bucket(day, grain);
+    if (!periods.has(label)) {
+      const annual = grain === 'year' ? a.annual.get(calendar[day].year) : null;
+      periods.set(label, {label, lo:day, hi:day, map:annual?.maps[entity] ?? new Map(), total:annual?.total ?? vec()});
+    }
+    periods.get(label).hi = day;
+  }
+  if (grain === 'month') {
+    const field = [4, 3, 5][entity];
+    const end = lowerBoundDay(DATA.events, a.hi + 1);
+    for (let i = lowerBoundDay(DATA.events, a.lo); i < end; i++) {
+      const row = DATA.events[i], period = periods.get(bucket(row[0], grain));
+      addMap(period.map, row[field], row[2]);
+      add(period.total, row[2]);
+    }
+  }
+  const result = [...periods.values()];
+  a.periodCache.set(key, result);
+  return result;
+}
+function isCompletePeriod(period, grain) {
+  const {year, month} = calendar[period.lo];
+  if (grain === 'year') return fullYear(year, period.lo, period.hi);
+  return dateOf(period.lo).getUTCDate() === 1 &&
+    dateOf(period.hi).getUTCDate() === new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+}
 function select(id,options,current){return `<select id="${id}">${options.map(([v,l])=>`<option value="${esc(v)}" ${String(v)===String(current)?'selected':''}>${esc(l)}</option>`).join('')}</select>`;}
 const metricOptions=metrics.map((v,i)=>[i,v]);
 const entityOptions=entities.map((v,i)=>[i,v]);
+const periodOptions=[['year','Anno'],['month','Mese']];
 const grainOptions=[['day','Giorno'],['week','Settimana (lun–dom)'],['month','Mese'],['quarter','Trimestre'],['year','Anno']];
 function control(name,html){return `<label>${esc(name)}${html}</label>`;}
 function rankingSwitch(){
-  return `<div class="switch" role="group" aria-label="Vista della classifica">${[['period','Classifica del periodo'],['annual','Evoluzione annuale']].map(([key,title])=>`<button data-ranking-view="${key}" aria-pressed="${state.rankingView===key}">${title}</button>`).join('')}</div>`;
+  return `<div class="switch" role="group" aria-label="Vista della classifica">${[['period','Classifica del periodo'],['evolution','Evoluzione della Top 10']].map(([key,title])=>`<button data-ranking-view="${key}" aria-pressed="${state.rankingView===key}">${title}</button>`).join('')}</div>`;
 }
 $('panel').addEventListener('click',ev=>{
   const btn=ev.target.closest('[data-ranking-view]');if(!btn||btn.dataset.rankingView===state.rankingView)return;
@@ -245,7 +287,7 @@ function renderOverview(a){
       state.rankingEntity = 0;
       state.rankingMetric = 2;
       state.rankingSize = 10;
-      goToTab(3, true);
+      goToTab(4, true);
     };
   }
   const durationBars = {
@@ -330,7 +372,7 @@ function renderRankings(a){
   const headers=['Pos.','Nome',...(e===1?['URI brano']:[]),...metrics,'Quota indicatore'];
   const rows=r.map(([id,v],i)=>[i+1,getLabel(e,id),...(e===1?[DATA.tracks[id][0]]:[]),...displayVec(v),pct(total?v[m]/total:null)]);
   const chart=r.slice(0,100).reverse();
-  mount(rankingSwitch()+`<form id="rankingForm" class="controls">${control('Classifica',select('rankingEntity',entityOptions,e))}${control('Ordina per',select('rankingMetric',metricOptions,m))}${control('Top N','<input id="rankingSize" type="number" min="1" max="1000" step="1" required value="'+n+'">')}<button id="applyRankingSize" type="submit" class="primary">Aggiorna Top N</button></form><div class="grid">${card('Top '+fmt(r.length)+' · '+entities[e],'<div class="plot-scroll">'+plotBox('rankingChart')+'</div>',true,'Il grafico mostra fino a 100 posizioni; la tabella le include tutte.')}${card('Dettaglio della classifica',table('classifica',headers,rows,{left:e===1?[1,2]:[1],wrap:[1]}),true,'La quota è la percentuale sul totale del periodo, anche quando si mostrano solo le prime posizioni.')}</div>`);
+  mount(rankingSwitch()+`<form id="rankingForm" class="controls">${control('Classifica',select('rankingEntity',entityOptions,e))}${control('Indicatore',select('rankingMetric',metricOptions,m))}${control('Top N','<input id="rankingSize" type="number" min="1" max="1000" step="1" required value="'+n+'">')}<button id="applyRankingSize" type="submit" class="primary">Aggiorna Top N</button></form><div class="grid">${card('Top '+fmt(r.length)+' · '+entities[e],'<div class="plot-scroll">'+plotBox('rankingChart')+'</div>',true,'Il grafico mostra fino a 100 posizioni; la tabella le include tutte.')}${card('Dettaglio della classifica',table('classifica',headers,rows,{left:e===1?[1,2]:[1],wrap:[1]}),true,'La quota è la percentuale sul totale del periodo, anche quando si mostrano solo le prime posizioni.')}</div>`);
   bind('rankingEntity','rankingEntity',Number);bind('rankingMetric','rankingMetric',Number);$('rankingForm').onsubmit = event => {
     event.preventDefault();
     const count = Number($('rankingSize').value);
@@ -354,6 +396,61 @@ function diversity(maps,total,repeat,lo,hi,m){
   return {artists:maps[0].size,tracks:maps[1].size,albums:maps[2].size,newArtists:newCount(maps[0],firstArtist),newTracks:newCount(maps[1],firstTrack),newAlbums:newCount(maps[2],firstAlbum),repeat,repeatShare:total[0]?repeat/total[0]:null,shannon,gini,top10,effective,weightedArtists:n};
 }
 function jaccard(a,b){if(!a.size&&!b.size)return null;let small=a.size<=b.size?a:b,big=small===a?b:a,inter=0;for(let k of small.keys())if(big.has(k))inter++;return inter/(a.size+b.size-inter);}
+function discoveryBreakdown(period, entity) {
+  const first = [firstArtist, firstTrack, firstAlbum][entity];
+  // Brani nuovi: l'artista è quello registrato al primo evento dell'URI.
+  const counts = entity === 1 ? [0,0,0] : [0,0];
+  for (const id of period.map.keys()) {
+    if (first[id] < period.lo) counts[0]++;
+    else if (entity === 1 && firstArtist[DATA.events[firstTrackEvent[id]][4]] >= period.lo) counts[2]++;
+    else counts[1]++;
+  }
+  return counts;
+}
+function diversityPeriodControls(prefix, entity, grain) {
+  return control('Mostra',select(prefix+'Entity',entityOptions,entity)) +
+    control('Aggregazione',select(prefix+'Grain',periodOptions,grain));
+}
+function periodDiversityCharts(a) {
+  const {richnessEntity:re,richnessGrain:rg,discoveryEntity:de,discoveryGrain:dg} = state;
+  const richness = entityPeriods(a,re,rg), discoveries = entityPeriods(a,de,dg);
+  const known = ['Artisti già conosciuti','Brani già conosciuti','Album già conosciuti'];
+  const labels = de === 1 ? [known[1],'Brani nuovi di artisti già conosciuti','Brani nuovi di artisti nuovi'] :
+    [known[de],de === 0 ? 'Artisti nuovi' : 'Album nuovi'];
+  const counts = discoveries.map(p => discoveryBreakdown(p,de));
+  const share = state.discoveryScale === 'share';
+  const traces = labels.map((label,j) => ({
+    ...bar(discoveries.map(p => p.label),discoveries.map((p,i) => share ?
+      (p.map.size ? counts[i][j]/p.map.size : null) : counts[i][j]),label,['#a5bac4',colors[0],colors[1]][j]),
+    customdata:discoveries.map((p,i) => [fmt(counts[i][j]),fmt(p.map.size),pct(p.map.size ? counts[i][j]/p.map.size : null)]),
+    hovertemplate:'%{x}<br>%{fullData.name}<br>%{customdata[0]} su %{customdata[1]} · %{customdata[2]}<extra></extra>'
+  }));
+  const rControls = diversityPeriodControls('richness',re,rg);
+  const dControls = diversityPeriodControls('discovery',de,dg) +
+    control('Scala',select('discoveryScale',[['share','Percentuale'],['count','Conteggio']],state.discoveryScale));
+  const coverage = (p,grain) => isCompletePeriod(p,grain) ? 'Completo' : 'Parziale';
+  const richnessTable = table('varieta_per_periodo',['Periodo','Copertura',entities[re]+' distinti'],
+    richness.map(p => [p.label,coverage(p,rg),fmt(p.map.size)]),{summary:'Mostra dati'});
+  const discoveryTable = table('scoperte_per_periodo',['Periodo','Copertura','Totale distinto',...labels.flatMap(l => [l,l+' (%)'])],
+    discoveries.map((p,i) => [p.label,coverage(p,dg),fmt(p.map.size),...counts[i].flatMap(n => [fmt(n),pct(p.map.size ? n/p.map.size : null)])]),{summary:'Mostra dati'});
+  const markup =
+    card('Varietà nel tempo','<div class="controls">'+rControls+'</div>'+plotBox('richness')+richnessTable,true,
+      'Ogni nome conta una volta in ciascun intervallo, anche se lo ascolti più volte.')+
+    card('Scoperte nel tempo','<div class="controls">'+dControls+'</div>'+plotBox('discovery')+discoveryTable,true,
+      'Ogni barra distingue '+entities[de].toLowerCase()+' già presenti nello storico da quelli comparsi per la prima volta nei giorni inclusi.'+
+      (de===1?' Per ogni brano nuovo conta anche se hai scoperto il suo artista nello stesso intervallo.':''));
+  return {markup, draw() {
+    bind('richnessEntity','richnessEntity',Number); bind('richnessGrain','richnessGrain');
+    bind('discoveryEntity','discoveryEntity',Number); bind('discoveryGrain','discoveryGrain'); bind('discoveryScale','discoveryScale');
+    const xaxis = {type:'category',nticks:14};
+    renderPlot('richness',[{...bar(richness.map(p => p.label),richness.map(p => p.map.size),entities[re],colors[0]),
+      hovertemplate:'%{x}<br>%{y:,.0f} '+entities[re].toLowerCase()+' distinti<extra></extra>'}],
+      {xaxis,yaxis:{title:entities[re]+' distinti',rangemode:'tozero',hoverformat:',.0f'}});
+    renderPlot('discovery',traces,{barmode:'stack',xaxis,yaxis:share ?
+      {title:'Quota sul totale distinto',range:[0,1],tickformat:'.0%'} : {title:'Conteggio distinto',rangemode:'tozero',hoverformat:',.0f'}});
+  }};
+}
+
 function renderDiversity(a) {
   const m = state.diversityMetric, je = state.jaccardEntity;
   const total = diversity(a.maps, a.total, a.repeat, a.lo, a.hi, m);
@@ -380,15 +477,6 @@ function renderDiversity(a) {
     ['newTracks', 'tracks', 'Nuovi brani'],
     ['newAlbums', 'albums', 'Nuovi album']
   ];
-  const discoveryShare = state.discoveryScale === 'share';
-  const discoveryTraces = discoveryTypes.map(([newKey, totalKey, label], index) => {
-    const shares = annual.map(item => item[totalKey] ? item[newKey] / item[totalKey] : null);
-    return {
-      ...bar(years, discoveryShare ? shares : annual.map(item => item[newKey]), label, colors[index]),
-      customdata: annual.map((item, i) => [fmt(item[newKey]), fmt(item[totalKey]), pct(shares[i])]),
-      hovertemplate: '%{x}<br>%{fullData.name}<br>%{customdata[0]} su %{customdata[1]} · %{customdata[2]}<extra></extra>'
-    };
-  });
   const rows = annual.map((item, index) => [
     item.y, item.full ? 'Completo' : 'Parziale',
     fmt(item.artists), fmt(item.tracks), fmt(item.albums),
@@ -411,36 +499,29 @@ function renderDiversity(a) {
     ['Gini', f2(total.gini), '0 = tutti gli artisti considerati ricevono la stessa quantità di ascolti. Più si avvicina a 1, più gli ascolti si concentrano su pochi artisti.'],
     ['Quota dei primi 10 artisti', pct(total.top10), 'Percentuale del totale attribuita ai 10 artisti più ascoltati secondo l’indicatore scelto.']
   ];
-  const discoveryControl = control('Visualizza scoperte', select('discoveryScale',
-    [['count', 'Valore assoluto'], ['share', 'Percentuale sul totale annuo']], state.discoveryScale));
-  const discoveryNote = discoveryShare
-    ? 'Nuovi artisti / artisti distinti, nuovi brani / brani distinti, nuovi album / album distinti di ogni anno. Si considerano i soli giorni selezionati.'
-    : 'Prime comparse nell’anno, entro il periodo selezionato. Il passaggio alla percentuale usa il totale distinto della stessa categoria in quell’anno.';
+  const periodCharts = periodDiversityCharts(a);
+  const jaccardControl = control('Confronta', select('jaccardEntity', entityOptions, je));
   mount(`
-    <div class="controls">
-      ${control('Misura per artista', select('diversityMetric', metricOptions, m))}
-      ${control('Somiglianza tra', select('jaccardEntity', [[0,'Artisti'],[1,'Brani (URI)'],[2,'Album']], je))}
-    </div>
     ${kpis(discoveryStats)}
     <p class="note discovery-note">Nuovi artisti, brani e album compaiono per la prima volta nel periodo selezionato e sono assenti dallo storico precedente disponibile.</p>
+    <div class="controls">${control('Indicatore di diversità', select('diversityMetric', metricOptions, m))}</div>
     ${kpis(indexStats)}
     <p class="note diversity-note">Gli indici si basano su ${esc(metrics[m].toLocaleLowerCase('it'))} di ciascun artista. Sono considerati gli artisti con un valore maggiore di zero.</p>
     <div class="grid">
       ${card('Distribuzione degli ascolti per brano', plotBox('trackPlayDistribution')+trackDistributionTable, true,
         'Una barra a 5 mostra quanti brani hai ascoltato esattamente 5 volte nel periodo, considerando tutte le riproduzioni.')}
-      ${card('Varietà per anno', plotBox('richness'), true,
-        'Numero di artisti, brani e album distinti ascoltati in ciascun anno, entro il periodo selezionato.')}
-      ${card('Scoperte per anno', '<div class="controls">'+discoveryControl+'</div>'+plotBox('discovery'), true, discoveryNote)}
+      ${periodCharts.markup}
       ${card('Varietà degli artisti · Shannon', plotBox('shannon'), false,
         'Vale 0 quando ascolti un solo artista. Valori più alti corrispondono a un ascolto più vario e distribuito fra artisti.')}
       ${card('Concentrazione degli ascolti', plotBox('concentration'), false,
         'Il Gini misura quanto gli ascolti si concentrano su pochi artisti. Con un solo artista vale 0 e va letto insieme al numero di artisti. La quota Top 10 mostra la percentuale degli ascolti attribuita ai primi dieci.')}
       ${card('Quota di riascolti per anno', plotBox('repeat'), false,
         'Ogni ascolto dopo il primo dello stesso brano conta come riascolto, anche se il primo precede il periodo selezionato.')}
-      ${card('Somiglianza tra anni · Jaccard', plotBox('jaccard')+
+      ${card('Somiglianza tra anni · Jaccard', '<div class="controls">'+jaccardControl+'</div>'+plotBox('jaccard')+
         table('jaccard_matrix', ['Anno', ...years], years.map((year, i) => [year, ...similarity[i].map(pct)]),
-          {summary:'Matrice di somiglianza'}), false,
-        'Nomi in comune divisi per i nomi presenti in almeno uno dei due anni. 100% = stessi insiemi, indipendentemente dai minuti.')}
+          {summary:'Matrice di somiglianza'}), true,
+        'Percentuale di '+entities[je].toLowerCase()+' in comune sul totale distinto dei due anni. Ogni nome conta una volta.'+
+        (years.length===1?' Il filtro include un solo anno. Estendi il periodo per confrontare anni diversi.':''))}
       ${card('Indicatori annuali completi', table('diversita_annuale', [
         'Anno','Copertura','Artisti','Brani','Album','Nuovi artisti','Nuovi brani','Nuovi album',
         'Shannon','Artisti effettivi','Gini','Quota top 10','Eventi ripetuti','Quota ripetuti',
@@ -450,7 +531,7 @@ function renderDiversity(a) {
     </div>`);
   bind('diversityMetric', 'diversityMetric', Number);
   bind('jaccardEntity', 'jaccardEntity', Number);
-  bind('discoveryScale', 'discoveryScale');
+  periodCharts.draw();
   renderPlot('trackPlayDistribution', [{
     ...bar(trackDistribution.map(([plays]) => plays), trackDistribution.map(([, count]) => count), 'Brani', colors[1]),
     width: .8,
@@ -462,16 +543,6 @@ function renderDiversity(a) {
     yaxis: {title:'Numero di brani', rangemode:'tozero', tickformat:',.0f', hoverformat:',.0f',
       dtick: maxTrackFrequency <= 5 ? 1 : undefined}
   });
-  renderPlot('richness', [
-    bar(years, annual.map(item => item.artists), 'Artisti', colors[0]),
-    bar(years, annual.map(item => item.tracks), 'Brani', colors[1]),
-    bar(years, annual.map(item => item.albums), 'Album', colors[2])
-  ], {barmode:'group', xaxis:{type:'category'}, yaxis:{title:'Conteggi distinti', rangemode:'tozero', hoverformat:',.0f'}});
-  renderPlot('discovery', discoveryTraces, {
-    barmode:'group', xaxis:{type:'category'},
-    yaxis: discoveryShare ? {title:'Quota di nuove presenze', range:[0,1.05], tickformat:'.0%'}
-      : {title:'Conteggi distinti nuovi', rangemode:'tozero'}
-  });
   renderPlot('shannon', [{...line(years, annual.map(item => item.shannon), 'Shannon', colors[0]), mode:'lines+markers'}],
     {yaxis:{title:'Indice di Shannon'}});
   renderPlot('concentration', [
@@ -482,8 +553,8 @@ function renderDiversity(a) {
     {yaxis:{range:[0,1.02], tickformat:'.0%'}});
   renderPlot('jaccard', [{type:'heatmap', x:years, y:years, z:similarity, zmin:0, zmax:1,
     colorscale:[[0,'#f1faf8'],[1,'#04675f']],
-    hovertemplate:'%{y} / %{x}<br>Jaccard: %{z:.3f}<extra></extra>', colorbar:{tickformat:'.0%'}}],
-    {height:360, yaxis:{autorange:'reversed'}});
+    hovertemplate:'%{y} / %{x}<br>'+entities[je]+' in comune · %{z:.1%}<extra></extra>', colorbar:{tickformat:'.0%'}}],
+    {height:360, xaxis:{type:'category'}, yaxis:{type:'category',autorange:'reversed'}});
 }
 
 /* Confronto degli artisti sul periodo generale. */
@@ -525,8 +596,132 @@ function artistChips(){
 }
 function artistSelectionChanged(rebuild=true){if(rebuild)artistList();artistChips();$('artistError').textContent='';renderArtistResults();}
 function validateRange(start,end){const l=dayIndex(start),h=dayIndex(end);return Number.isInteger(l)&&Number.isInteger(h)&&l>=0&&h<=lastIndex&&l<=h?[l,h]:null;}
+function artistViewSwitch() {
+  const options = [['comparison','Confronto tra artisti'],['profile','Scheda artista']];
+  return '<div class="switch" role="group" aria-label="Vista artisti">'+options.map(([key,title]) =>
+    `<button data-artist-view="${key}" aria-pressed="${state.artistView===key}">${title}</button>`).join('')+'</div>';
+}
+$('panel').addEventListener('click', event => {
+  const button = event.target.closest('[data-artist-view]');
+  if (!button || state.artistView === button.dataset.artistView) return;
+  state.artistView = button.dataset.artistView;
+  render();
+  $('panel').querySelector('[data-artist-view="'+state.artistView+'"]').focus({preventScroll:true});
+});
+
+function profileStats(a, id) {
+  const history = artistRows[id];
+  const rows = history.slice(lowerBoundDay(history,a.lo),lowerBoundDay(history,a.hi + 1));
+  const days = new Set(), months = new Map(), years = new Map(), sessions = new Set();
+  const tracks = new Map(), albums = new Map(), total = vec();
+  for (const [day,,ms,track,,album,session] of rows) {
+    add(total,ms);
+    days.add(day);
+    sessions.add(session);
+    addMap(tracks,track,ms);
+    addMap(albums,album,ms);
+    addMap(months,bucket(day,'month'),ms);
+    addMap(years,bucket(day,'year'),ms);
+  }
+  let peak = null;
+  for (const [month,counts] of months) if (!peak || counts[2] > peak[1]) peak = [month,counts[2]];
+  const companions = new Map();
+  if (sessions.size) {
+    const end = lowerBoundDay(DATA.events,a.hi + 1);
+    let lastSession = null;
+    const seen = new Set();
+    for (let i=lowerBoundDay(DATA.events,a.lo); i<end; i++) {
+      const row = DATA.events[i], other = row[4], session = row[6];
+      if (!sessions.has(session) || other===id) continue;
+      if (session !== lastSession) { seen.clear(); lastSession = session; }
+      if (!seen.has(other)) {
+        seen.add(other);
+        companions.set(other,(companions.get(other) ?? 0)+1);
+      }
+    }
+  }
+  const peers = [...companions].sort(([ia,na],[ib,nb]) => nb-na || DATA.artists[ia].localeCompare(DATA.artists[ib],'it') || ia-ib);
+  return {total,days,months,years,tracks,albums,peak,peers,sessions};
+}
+const longDate = new Intl.DateTimeFormat('it-IT',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+const longMonth = new Intl.DateTimeFormat('it-IT',{month:'long',year:'numeric',timeZone:'UTC'});
+function profileDistribution(map, entity, metric, total) {
+  const items = ranking(map,entity,metric,map.size);
+  const noun = entity===1 ? 'brani' : 'album';
+  const displayName = id => entity===1 ? (labelCounts.get(trackLabels[id])>1 ? getLabel(1,id) : DATA.tracks[id][1]) : DATA.albums[id][0];
+  const rows = items.map(([id,v]) => [displayName(id),...(entity===1?[DATA.tracks[id][0]]:[]),...displayVec(v),pct(v[metric]/total[metric])]);
+  const top = items.slice(0,5).map(([id,v]) => [displayName(id),v[metric]]);
+  if (items.length>5) top.push(['Altri '+noun,total[metric]-top.reduce((sum,[,n]) => sum+n,0)]);
+  const bars = top.map(([name,n]) => `<li><div class="leader-row"><span class="leader-name">${esc(name)}</span><b class="leader-minutes">${pct(n/total[metric])}</b></div><div class="leader-track" aria-hidden="true"><i style="width:${100*n/total[metric]}%"></i></div></li>`).join('');
+  return card(entity===1?'Canzoni più ascoltate':'Ascolti per album',
+    (bars ? '<ul class="leaders shares">'+bars+'</ul>' : '<p class="empty">Nessun ascolto per questo indicatore.</p>')+
+    table('artista_'+noun,[entity===1?'Brano':'Album',...(entity===1?['URI brano']:[]),...metrics,'Quota'],rows,{wrap:[0],summary:'Mostra tutti i dati'}));
+}
+function setupProfileSearch(id) {
+  const input = $('profileQuery'), list = $('profileSuggestions'), feedback = $('profileError');
+  function suggest() {
+    const query = normalizeSearch(input.value.trim());
+    const matches = query ? artistAlpha.filter(i => normalizeSearch(DATA.artists[i]).includes(query)) : allArtistOrder;
+    list.innerHTML = matches.slice(0,60).map(i => '<option value="'+esc(DATA.artists[i])+'"></option>').join('');
+    feedback.textContent = '';
+  }
+  input.oninput = suggest;
+  input.onfocus = () => { input.select(); suggest(); };
+  $('profileForm').onsubmit = event => {
+    event.preventDefault();
+    const text = input.value.trim(), query = normalizeSearch(text);
+    const exact = DATA.artists.indexOf(text);
+    const sameName = exact >= 0 ? [exact] : artistAlpha.filter(i => normalizeSearch(DATA.artists[i]) === query);
+    const matches = sameName.length ? sameName : artistAlpha.filter(i => normalizeSearch(DATA.artists[i]).includes(query));
+    if (!text || matches.length!==1) {
+      feedback.textContent = matches.length ? 'Scegli un nome completo dai suggerimenti.' : 'Nessun artista con questo nome nello storico.';
+      return;
+    }
+    if (matches[0]!==id) { state.profileArtist = matches[0]; render(); $('profileQuery').focus({preventScroll:true}); }
+    else { input.value = DATA.artists[id]; feedback.textContent = ''; }
+  };
+}
+function renderArtistProfile() {
+  const a = analyse(state.lo,state.hi), id = state.profileArtist, name = DATA.artists[id];
+  const p = profileStats(a,id), history = artistRows[id];
+  const selectedMonths = (calendar[a.hi].year-calendar[a.lo].year)*12 + calendar[a.hi].month-calendar[a.lo].month+1;
+  const rank = allArtistOrder.indexOf(id)+1, rankNow = ranking(a.maps[0],0,2,a.maps[0].size).findIndex(([other]) => other===id)+1;
+  const hours = ms => f1(ms/3600000)+' h';
+  const mainStats = [
+    ['Tempo di ascolto',hours(p.total[2])],['Riproduzioni',fmt(p.total[0])],['Giorni distinti',fmt(p.days.size)],
+    ['Canzoni uniche',fmt(p.tracks.size)],['Album unici',fmt(p.albums.size)],['Mesi attivi',fmt(p.months.size)+' / '+fmt(selectedMonths),'mesi con ascolti sul periodo selezionato']
+  ];
+  const dates = [
+    ['Prima apparizione',longDate.format(dateOf(history[0][0])),'nell’intero storico'],
+    ['Ultimo ascolto',longDate.format(dateOf(history.at(-1)[0])),'nell’intero storico'],
+    ['Mese di massimo ascolto',p.peak ? longMonth.format(new Date(p.peak[0]+'-01T00:00:00Z')) : '—',p.peak ? hours(p.peak[1])+' nel periodo' : 'nel periodo selezionato'],
+    ['Posizione assoluta','#'+fmt(rank),'per tempo nell’intero storico'+(rankNow ? ' · #'+fmt(rankNow)+' nel periodo' : '')]
+  ];
+  const years = [...a.annual.keys()].map(String);
+  const annualHours = years.map(year => (p.years.get(year)?.[2] ?? 0)/3600000);
+  const annualTable = table('ore_annue_artista',['Anno','Ore','Minuti'],years.map((year,i) => [year,f2(annualHours[i]),fmt(annualHours[i]*60)]),{summary:'Mostra dati'});
+  const peerRows = p.peers.map(([other,n]) => [DATA.artists[other],fmt(n),pct(n/p.sessions.size)]);
+  const peerList = peerRows.slice(0,5).map(([other,n,share]) =>
+    '<li><div class="leader-row"><span class="leader-name">'+esc(other)+'</span><span class="leader-minutes">'+n+' · '+share+'</span></div></li>').join('');
+  const peerContent = (peerList ? '<ol class="leaders">'+peerList+'</ol>' : '<p class="empty">Nessun altro artista nelle sessioni selezionate.</p>')+
+    table('artisti_stesse_sessioni',['Artista','Sessioni in comune','Quota delle sessioni'],peerRows,{summary:'Mostra tutti i dati'});
+  const metric = state.profileMetric;
+  mount(artistViewSwitch()+
+    '<form id="profileForm" class="controls"><label>Cerca nello storico<input id="profileQuery" type="search" list="profileSuggestions" autocomplete="off" value="'+esc(name)+'" required></label><datalist id="profileSuggestions"></datalist><button type="submit" class="primary">Apri scheda</button><span id="profileError" class="error" role="status"></span></form>'+
+    '<h3 class="profile-heading">'+esc(name)+'</h3><div class="profile-metrics">'+kpis(mainStats)+'</div><div class="profile-dates">'+kpis(dates)+'</div>'+
+    '<div class="grid">'+card('Tempo di ascolto annuale',plotBox('profileYears')+annualTable,false,'Ore ascoltate nei giorni selezionati di ciascun anno.')+
+    card('Artisti nelle stesse sessioni',peerContent,false,'Sessioni in comune su '+fmt(p.sessions.size)+' con '+name+' nel periodo. Una pausa stimata superiore a 30 minuti apre una nuova sessione.')+'</div>'+
+    '<div class="controls profile-distribution">'+control('Distribuzione per',select('profileMetric',metricOptions,metric))+'</div>'+
+    '<div class="grid">'+profileDistribution(p.tracks,1,metric,p.total)+profileDistribution(p.albums,2,metric,p.total)+'</div>');
+  if (!p.total[0]) $('status').textContent = 'Nessuna riproduzione di '+name+' nel periodo selezionato.';
+  setupProfileSearch(id);
+  bind('profileMetric','profileMetric',Number);
+  renderPlot('profileYears',[{...bar(years,annualHours,'Ore',colors[0]),hovertemplate:'%{x}<br>%{y:,.2f} h<extra></extra>'}],
+    {height:270,xaxis:{type:'category'},yaxis:{title:'Ore',rangemode:'tozero'}});
+}
+
 function renderArtists(){
-  mount(`<div class="card selector"><div class="controls">
+  mount(artistViewSwitch()+`<div class="card selector"><div class="controls">
     ${control('Indicatore',select('artistMetric',metricOptions,state.artistMetric))}${control('Aggregazione',select('artistAggregation',grainOptions,state.artistAggregation))}</div>
     <div class="artistbox"><div><div class="switch" role="group" aria-label="Elenco artisti"><button data-scope="top">Più ascoltati nel periodo</button><button data-scope="all">Tutti</button></div>
     <input id="artistSearch" type="search" aria-label="Cerca artista" placeholder="Cerca un artista…" value="${esc(state.artistSearchQuery)}"><div class="artistlist" id="artistList"></div><p id="listNote" class="small"></p></div>
@@ -571,23 +766,65 @@ function renderArtistResults(){
   });
 }
 
-/* Top 10 annuali e traiettorie delle posizioni (bump chart). */
-function renderAnnualRankings(a){
-  const e=state.rankingEntity,m=state.rankingMetric,years=[...a.annual.keys()],ys=years.map(String);
-  const top=years.map(y=>ranking(a.annual.get(y).maps[e],e,m,10));
-  const ids=[...new Set(top.flatMap(r=>r.map(x=>x[0])))];
-  const allRank=new Map(ids.map(id=>[id,[]]));top.forEach(r=>{const pos=new Map(r.map(([id,v],i)=>[id,{rank:i+1,v}]));ids.forEach(id=>allRank.get(id).push(pos.get(id)||null));});
-  const chosen=state.annualRankingSeries==='recent'?ids.filter(id=>top.at(-1).some(x=>x[0]===id)):ids;
-  const traces=chosen.map((id,i)=>({type:'scatter',mode:'lines+markers',name:esc(getLabel(e,id)),x:ys,y:allRank.get(id).map(v=>v?v.rank:null),customdata:allRank.get(id).map(v=>v?labelValue(value(v.v,m),m):''),line:{color:colors[i%colors.length],width:1.6,dash:['solid','dash','dot','dashdot'][Math.floor(i/colors.length)%4]},marker:{size:7},connectgaps:false,hovertemplate:'%{fullData.name}<br>%{x}: posizione %{y:.0f}<br>%{customdata}<extra></extra>'}));
-  const valueTraces=chosen.map((id,i)=>({...line(ys,years.map(y=>value(a.annual.get(y).maps[e].get(id)||vec(),m)),esc(getLabel(e,id)),colors[i%colors.length]),mode:'lines+markers',line:{color:colors[i%colors.length],width:1.6,dash:['solid','dash','dot','dashdot'][Math.floor(i/colors.length)%4]},marker:{size:5}}));
-  const header=['Pos.',...years.map(y=>String(y)+(fullYear(y,a.lo,a.hi)?'':' *'))];
-  const annualRankingTable=`<div class="tabletools"><button id="annualRankExport">Scarica Top 10 annuali CSV</button></div><div class="tablewrap"><table><thead><tr>${header.map(h=>`<th class="left">${esc(h)}</th>`).join('')}</tr></thead><tbody>${Array.from({length:10},(_,i)=>`<tr><td><strong>${i+1}</strong></td>${top.map(t=>{const entry=t[i];return entry?`<td class="rankcell">${esc(getLabel(e,entry[0]))}<small>${esc(labelValue(value(entry[1],m),m))}</small></td>`:'<td>—</td>';}).join('')}</tr>`).join('')}</tbody></table></div>`;
-  const exportRows=[['Anno','Copertura','Posizione','Nome',...(e===1?['URI brano']:[]),...metrics]];
-  top.forEach((r,j)=>r.forEach(([id,v],i)=>exportRows.push([years[j],fullYear(years[j],a.lo,a.hi)?'Completo':'Parziale',i+1,getLabel(e,id),...(e===1?[DATA.tracks[id][0]]:[]),...displayVec(v)])));
-  mount(rankingSwitch()+`<div class="controls">${control('Classifica',select('annualRankingEntity',entityOptions,e))}${control('Indicatore',select('annualRankingMetric',metricOptions,m))}${control('Linee nel grafico',select('annualRankingSeries',[['all','Tutti i nomi entrati in Top 10'],['recent','Top 10 dell’ultimo anno']],state.annualRankingSeries))}</div><div class="grid">${card('Posizioni nel tempo · Top 10',plotBox('bump'),true,'La posizione 1 è in alto. La linea si interrompe negli anni fuori dalla Top 10.')}${card('Volume di ascolto delle entità in Top 10',plotBox('topVolume'),true,'Lo stesso gruppo di nomi, misurato anche negli anni fuori dalla Top 10.')}${card('Top 10 per ciascun anno',annualRankingTable,true,'* Anno parziale rispetto al calendario; il valore sotto ogni nome è l’indicatore selezionato.')}</div>`);
-  bind('annualRankingEntity','rankingEntity',Number);bind('annualRankingMetric','rankingMetric',Number);bind('annualRankingSeries','annualRankingSeries');$('annualRankExport').onclick=()=>downloadCsv('top10_annuali',exportRows);
-  renderPlot('bump',traces,{height:530,xaxis:{type:'category',categoryorder:'array',categoryarray:ys},yaxis:{title:'Posizione',range:[10.5,.5],dtick:1},margin:{l:65,r:15,t:15,b:55},legend:{orientation:'v',x:1.01,y:1,traceorder:'normal',font:{size:10}},showlegend:true});
-  renderPlot('topVolume',valueTraces,{height:450,xaxis:{type:'category',categoryorder:'array',categoryarray:ys},yaxis:{title:metrics[m],hoverformat:metricHoverFormat(m)},legend:{orientation:'v',x:1.01,y:1,font:{size:10}}});
+/* Top 10 indipendente per ciascun anno o mese. */
+function renderRankingEvolution(a) {
+  const {rankingEntity:e, rankingMetric:m, rankingGrain:grain} = state;
+  const periodName = grain === 'year' ? 'anno' : 'mese';
+  const periods = entityPeriods(a, e, grain);
+  const x = periods.map(p => p.label);
+  const tops = periods.map(p => ranking(p.map, e, m, 10));
+  const positions = tops.map(top => new Map(top.map(([id], i) => [id, i + 1])));
+  const chosen = state.rankingSeries === 'recent'
+    ? tops.at(-1).map(([id]) => id) : [...new Set(tops.flatMap(top => top.map(([id]) => id)))];
+  const chartStyle = (id, i) => ({
+    type:'scatter', mode:'lines+markers', name:esc(getLabel(e,id)), x, connectgaps:false,
+    line:{color:colors[i % colors.length], width:1.7, dash:['solid','dash','dot','dashdot'][Math.floor(i / colors.length) % 4]},
+    marker:{size:6}
+  });
+  const rankLines = chosen.map((id,i) => ({
+    ...chartStyle(id,i), y:positions.map(pos => pos.get(id) ?? null),
+    hovertemplate:'%{fullData.name}<br>%{x} · posizione %{y:.0f}<extra></extra>'
+  }));
+  const volumes = chosen.map((id,i) => ({
+    ...chartStyle(id,i), y:periods.map(p => value(p.map.get(id) ?? vec(),m)),
+    hovertemplate:'%{fullData.name}<br>%{x} · %{y:'+metricHoverFormat(m)+'}<extra></extra>'
+  }));
+
+  // Al massimo undici serie anche su archivi con centinaia di nomi entrati in Top 10.
+  const shareBars = Array.from({length:10}, (_, rank) => {
+    const entries = tops.map(top => top[rank]);
+    return {...bar(x,entries.map((entry,i) => entry ? entry[1][m]/periods[i].total[m] : null),
+      'Nº '+(rank+1),colors[rank]),
+      customdata:entries.map(entry => entry ? esc(getLabel(e,entry[0])) : ''),
+      hovertemplate:'%{x} · %{fullData.name}<br>%{customdata} · %{y:.1%}<extra></extra>'};
+  });
+  shareBars.push({...bar(x,periods.map((p,i) => p.total[m] ?
+    (p.total[m] - tops[i].reduce((sum,[,v]) => sum+v[m],0)) / p.total[m] : null),'Fuori Top 10','#c9d4d6'),
+    hovertemplate:'%{x}<br>Fuori Top 10 · %{y:.1%}<extra></extra>'});
+
+  const headers = [grain === 'year' ? 'Anno' : 'Mese','Copertura','Posizione','Nome',...(e===1?['URI brano']:[]),...metrics,'Quota sul totale'];
+  const rows = periods.flatMap((p,i) => tops[i].map(([id,v], rank) =>
+    [p.label,isCompletePeriod(p,grain)?'Completo':'Parziale',rank+1,getLabel(e,id),...(e===1?[DATA.tracks[id][0]]:[]),...displayVec(v),pct(v[m]/p.total[m])]));
+  const controls = control('Classifica',select('evolutionEntity',entityOptions,e)) +
+    control('Indicatore',select('evolutionMetric',metricOptions,m)) +
+    control('Aggregazione',select('rankingGrain',periodOptions,grain)) +
+    control('Nomi nei grafici a linee',select('evolutionSeries',[['recent','Top 10 dell’ultimo '+periodName],['all','Tutti i nomi entrati in Top 10']],state.rankingSeries));
+  mount(rankingSwitch()+'<div class="controls">'+controls+'</div><div class="grid">'+
+    card('Posizioni nel tempo',plotBox('bump'),true,'La prima posizione è in alto. Le interruzioni indicano i periodi fuori dalla Top 10.')+
+    card('Volume di ascolto',plotBox('topVolume'),true,'Per i nomi scelti sono inclusi anche i periodi fuori dalla Top 10.')+
+    card('Percentuale sul totale',plotBox('topShare'),true,'Ogni barra mostra la Top 10 del singolo '+periodName+'. Il colore indica la posizione. Passa su un segmento per leggere nome e quota. Il grigio raccoglie gli ascolti fuori dalla Top 10.')+
+    card('Top 10 per ciascun '+periodName,table('top10_per_periodo',headers,rows,{left:[0,1,3],wrap:[3]}),true,'La quota usa il totale dell’indicatore nei giorni selezionati di ciascun '+periodName+'.')+'</div>');
+  bind('evolutionEntity','rankingEntity',Number);
+  bind('evolutionMetric','rankingMetric',Number);
+  bind('rankingGrain','rankingGrain');
+  bind('evolutionSeries','rankingSeries');
+  const xaxis = {type:'category',categoryorder:'array',categoryarray:x,nticks:14};
+  const legend = {orientation:'h',y:-.22,font:{size:11},maxheight:.25};
+  const noLines = chosen.length ? {} : {annotations:[{xref:'paper',yref:'paper',x:.5,y:.5,showarrow:false,
+    text:'Nessun nome nella selezione per queste linee.'}]};
+  renderPlot('bump',rankLines,{height:470,xaxis,yaxis:{title:'Posizione',range:[10.5,.5],dtick:1},legend,showlegend:true,...noLines});
+  renderPlot('topVolume',volumes,{height:420,xaxis,yaxis:{title:metrics[m],hoverformat:metricHoverFormat(m)},legend,showlegend:true,...noLines});
+  renderPlot('topShare',shareBars,{height:410,barmode:'stack',xaxis,yaxis:{title:'Quota sul totale',range:[0,1],tickformat:'.0%'},legend});
 }
 
 /* Navigazione, filtri generali e metodologia. */
@@ -599,17 +836,30 @@ function render(){
   $('panel').setAttribute('aria-labelledby','tab-'+state.tab);
   $('tabs').querySelectorAll('button').forEach((b,i)=>b.tabIndex=i===state.tab?0:-1);
   $('status').textContent='';
-  try{if(state.tab===5){renderArtists();return;}const a=analyse(state.lo,state.hi);[renderOverview,renderTimeline,renderHabits,state.rankingView==='annual'?renderAnnualRankings:renderRankings,renderDiversity][state.tab](a);if(!a.total[0])$('status').textContent+=' Nessuna riproduzione nel periodo selezionato.';}
+  try{if(state.tab===5){if(state.artistView==='profile')renderArtistProfile();else renderArtists();return;}const a=analyse(state.lo,state.hi);[renderOverview,renderTimeline,renderHabits,renderDiversity,state.rankingView==='evolution'?renderRankingEvolution:renderRankings][state.tab](a);if(!a.total[0])$('status').textContent+=' Nessuna riproduzione nel periodo selezionato.';}
   catch(err){console.error(err);mount('<p class="error">Errore durante il calcolo: '+esc(err.message)+'</p>');}
 }
 function presetDates(){
   const custom=$('preset').value==='custom'; $('startWrap').hidden=$('endWrap').hidden=$('apply').hidden=!custom;$('reset').hidden=$('preset').value==='all';$('globalError').textContent='';
-  const p=$('preset').value,y=Number($('year').value),mo=Number($('month').value);$('yearWrap').hidden=!['year','month'].includes(p);$('monthWrap').hidden=p!=='month';
-  let lo=0,hi=lastIndex;
-  if(p==='custom')return;
-  if(p==='year'){[lo,hi]=boundYear(y,0,lastIndex);}
-  if(p==='month'){const start=`${y}-${String(mo+1).padStart(2,'0')}-01`,last=new Date(Date.UTC(y,mo+1,0)).toISOString().slice(0,10);lo=Math.max(0,dayIndex(start));hi=Math.min(lastIndex,dayIndex(last));}
-  if(lo>hi){$('globalError').textContent='Mese fuori dallo storico: scegli un altro mese.';return;}
+  const p = $('preset').value, y = Number($('year').value);
+  const stepping = p === 'year' || p === 'month';
+  $('yearWrap').hidden = $('periodSteps').hidden = !stepping;
+  $('monthWrap').hidden = p !== 'month';
+  let lo=0, hi=lastIndex;
+  if (p === 'custom') return;
+  if (stepping) {
+    [lo, hi] = boundYear(y, 0, lastIndex);
+    if (p === 'month') {
+      const first = calendar[lo].month, last = calendar[hi].month;
+      const month = Math.min(last, Math.max(first, Number($('month').value)));
+      $('month').innerHTML = months.map((label, i) => i >= first && i <= last ? `<option value="${i}">${label}</option>` : '').join('');
+      $('month').value = String(month);
+      lo = Math.max(lo, dayIndex(new Date(Date.UTC(y, month, 1)).toISOString().slice(0,10)));
+      hi = Math.min(hi, dayIndex(new Date(Date.UTC(y, month + 1, 0)).toISOString().slice(0,10)));
+    }
+    $('prevPeriod').disabled = lo === 0;
+    $('nextPeriod').disabled = hi === lastIndex;
+  }
   $('globalError').textContent='';$('start').value=iso(lo);$('end').value=iso(hi);
 }
 function goToTab(index, focusTab = false) {
@@ -647,6 +897,19 @@ $('year').innerHTML=fullYears.map(y=>`<option value="${y}">${y}</option>`).join(
 $('month').innerHTML=months.map((m,i)=>`<option value="${i}">${m}</option>`).join('');$('month').value=String(calendar.at(-1).month);
 for(const id of ['start','end']){$(id).min=DATA.first;$(id).max=DATA.last;$(id).onchange=()=>{$('preset').value='custom';$('yearWrap').hidden=true;$('monthWrap').hidden=true;$('globalError').textContent='';};}
 function applyPreset(){presetDates();if($('preset').value!=='custom'&&!$('globalError').textContent){[state.lo,state.hi]=validateRange($('start').value,$('end').value);render();}}
+function stepPeriod(direction) {
+  const day = direction < 0 ? state.lo - 1 : state.hi + 1;
+  if (!calendar[day]) return;
+  $('year').value = String(calendar[day].year);
+  if ($('preset').value === 'month') {
+    // Ricrea le opzioni prima di selezionare un mese dell'anno adiacente.
+    $('month').innerHTML = months.map((label, i) => `<option value="${i}">${label}</option>`).join('');
+    $('month').value = String(calendar[day].month);
+  }
+  applyPreset();
+}
+$('prevPeriod').onclick = () => stepPeriod(-1);
+$('nextPeriod').onclick = () => stepPeriod(1);
 $('preset').onchange=$('year').onchange=$('month').onchange=applyPreset;
 $('periodForm').onsubmit = event => {
   event.preventDefault();

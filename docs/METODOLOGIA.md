@@ -1,78 +1,226 @@
-# Metodologia statistica delle analisi
+# Come vengono calcolate le analisi
 
-## 1. Universo osservato e indicatori
+Questa guida descrive i dati utilizzati, il significato degli indicatori e le regole applicate nella dashboard. I risultati descrivono lo storico disponibile. Il periodo selezionato comprende sia il primo sia l’ultimo giorno indicato.
 
-L'unità statistica è un evento di riproduzione musicale registrato da Spotify, con URI `spotify:track:` e `ms_played > 0`. Non equivale necessariamente a una canzone ascoltata per intero. Si conservano Audio e Video musicali; podcast, audiolibri e contenuti non identificabili sono esclusi a monte. L'EDA assume un input già pulito, controlla il suo schema e non elimina righe: eventuali righe identiche nei sei campi possono provenire da eventi originali differenti. Non è un campione probabilistico; tutte le analisi sono descrittive.
+## Dati utilizzati
 
-Per un insieme S di eventi, ogni evento i ha durata m_i in millisecondi. Si definiscono:
+### Che cosa conta come riproduzione
 
-- R = numero di eventi in S (tutti positivi).
-- R30 = somma degli indicatori I(m_i ≥ 30000); 30 secondi inclusi.
-- M = somma(m_i) / 60000; ore = M / 60.
+Una riproduzione è un evento musicale con URI `spotify:track:` e durata `ms_played > 0`. Può durare anche pochi secondi. Il preparatore conserva gli eventi musicali provenienti dagli export Audio e Video ed esclude podcast, audiolibri e contenuti privi di un identificativo musicale valido.
 
-La soglia 30 s è una convenzione per confrontare riproduzioni più lunghe, non una ricostruzione verificata dell'algoritmo Wrapped. I minuti includono anche eventi <30 s. Gli aggregati sono conservati come interi (conteggi e millisecondi) e arrotondati solo nella presentazione. I tre indicatori non vanno sommati tra loro.
+Il preparatore elimina, per impostazione predefinita, solo duplicati identici in tutti i campi del record originale. L’opzione `--keep-exact-duplicates` li conserva. Due record originali diversi possono produrre righe identiche nei sei campi del CSV. Il generatore della dashboard conserva queste righe.
 
-## 2. Identità e tempo
+### Come vengono riconosciuti brani, artisti e album
 
-Brano = URI esatto (versioni con URI diversi rimangono distinte). Artista = nome esatto dell'artista dell'album, non necessariamente ogni artista coinvolto; cambi di nome e omonimie non sono risolvibili senza identificativi aggiuntivi. Album = coppia (artista, titolo), per distinguere omonimi; edizioni con lo stesso nome possono essere accorpate. Per un URI con più etichette si mostra l'ultima nel dataset, anche in un periodo storico. Metadati assenti sono etichettati come non disponibili e possono confluire nello stesso gruppo. Nessuna API esterna per correggere o arricchire i metadati.
+| Entità | Identificazione | Conseguenze |
+| --- | --- | --- |
+| Brano | URI Spotify esatto | Versioni con URI diversi sono conteggiate separatamente, anche quando titolo e artista coincidono |
+| Artista | Nome esatto dell’artista dell’album | Omonimie e cambi di nome possono influenzare i conteggi. Collaboratori e featuring non vengono identificati separatamente |
+| Album | Coppia formata da artista e titolo dell’album | Album omonimi di artisti diversi rimangono separati. Edizioni dello stesso artista con lo stesso titolo possono essere accorpate |
 
-`ts` rappresenta la fine della riproduzione, non l'inizio. È letto con offset e convertito in Europe/Rome (o altro fuso IANA scelto alla generazione). Il giorno, l'ora e la settimana derivano dalla fine locale; tutti i millisecondi sono assegnati a quell'istante, anche se l'evento attraversa mezzanotte. Non vengono distribuiti lungo l'intervallo stimato. Il fuso uniforme non segue eventuali viaggi. Nei giorni di cambio ora legale le ore ripetute si sommano nello stesso gruppo e l'ora assente non ha eventi; non si corregge per la durata effettiva di ogni ora.
+Se uno stesso URI ha più etichette nello storico, viene visualizzata l’ultima disponibile anche nelle analisi di periodi precedenti. Metadati assenti ricevono un’etichetta di indisponibilità e possono confluire nello stesso gruppo. I dati vengono elaborati localmente senza arricchimenti esterni.
 
-Il calendario è compreso fra primo e ultimo giorno osservato (estremi inclusi). Gli intervalli scelti sono inclusivi e limitati a questa copertura. Settimana: lunedì–domenica, identificata dal lunedì; mese, trimestre e anno: calendario civile. I trimestri iniziano a gennaio, aprile, luglio e ottobre; un trimestre parziale usa solo i giorni inclusi. I giorni senza eventi vengono valorizzati a zero, ma uno zero può essere un vero mancato ascolto oppure un dato non registrato. Non è dimostrabile che l'export sia completo prima, dopo o all'interno degli estremi osservati. Gli anni parziali sono segnalati in Nel tempo, Diversità e Top 10 annuali; confrontare anni con diversa copertura richiede cautela.
+### Date, fuso orario e copertura
+
+Il timestamp Spotify indica la fine della riproduzione. Viene convertito nel fuso scelto durante la generazione, predefinito `Europe/Rome`. Tutta la durata dell’evento viene attribuita a quella data e ora, anche quando l’ascolto attraversa la mezzanotte.
+
+Il calendario va dal primo all’ultimo giorno osservato. I giorni interni senza eventi hanno valore zero. Lo storico può contenere lacune, quindi l’assenza di eventi può dipendere anche da una registrazione mancante. Il fuso scelto è applicato uniformemente a tutto lo storico, senza seguire eventuali viaggi. Nei cambi dell’ora legale, le ore ripetute confluiscono nello stesso gruppo orario.
+
+## I tre indicatori di ascolto
+
+Per un insieme di eventi, sia `mᵢ` la durata dell’evento i in millisecondi.
+
+| Indicatore | Calcolo | Lettura |
+| --- | --- | --- |
+| Riproduzioni, R | Numero di eventi | Include tutte le durate positive |
+| Riproduzioni ≥ 30 s, R30 | Numero di eventi con mᵢ ≥ 30.000 | Include la durata esatta di 30 secondi |
+| Minuti ascoltati, M | Σ mᵢ / 60.000 | Comprende anche le riproduzioni sotto i 30 secondi |
+
+La soglia di 30 secondi è una convenzione analitica del progetto. Ogni selettore di indicatore cambia la misura usata dal grafico o dall’analisi associata.
+
+I calcoli mantengono conteggi e millisecondi esatti. L’arrotondamento avviene nella visualizzazione. Nella scheda principale i minuti sono mostrati come interi. Per questo somme di valori visualizzati e rapporti ricostruiti da valori arrotondati possono differire leggermente dai risultati calcolati.
 
 ## Panoramica
 
-Per il periodo generale: R, R30, R30/R, M, M/60, brani/artisti/album distinti e giorni attivi. Giorno attivo = almeno un evento positivo. Media per giorno di calendario = M / numero di giorni inclusi; media per giorno attivo = M / giorni attivi. Se il denominatore è zero, si mostra un valore non definito (—).
+### Totali e medie
 
-Distribuzione delle durate d_i = m_i / 1000 in secondi. Media = somma(d_i)/R; mediana = percentile 50. Quantili 25, 50, 75, 90 e 95 con interpolazione lineare: sulla sequenza ordinata a indice zero, h=(R−1)p, j=floor(h), Q(p)=d_j+(h−j)(d_min(j+1,R−1)−d_j). Deviazione standard della popolazione = sqrt(somma((d_i−media)^2)/R), non quella campionaria con R−1. Minimo e massimo completano il riepilogo. Fasce: [0,30), [30,60), [60,120), [120,180), [180,240), [240,300), ≥300 secondi. Quote = eventi della fascia / R. Nell’istogramma ogni barra conta tutti gli eventi con durata nell’intervallo di 15 secondi corrispondente, estremo sinistro incluso ed estremo destro escluso.
+Le schede principali mostrano minuti, riproduzioni, riproduzioni di almeno 30 secondi e numero di artisti, brani e album distinti nel periodo.
+
+Un giorno è attivo quando contiene almeno una riproduzione. Le due medie giornaliere rispondono a domande diverse.
+
+- **Media per giorno di calendario**. Minuti totali divisi per tutti i giorni selezionati, inclusi quelli senza eventi.
+- **Media per giorno attivo**. Minuti totali divisi per i soli giorni con almeno un evento.
+
+La quota di riproduzioni di almeno 30 secondi è R30 / R. Le ore sono M / 60. Un rapporto con denominatore zero è visualizzato con un trattino.
+
+### Durata delle riproduzioni
+
+Le durate sono espresse in secondi, `dᵢ = mᵢ / 1.000`.
+
+- **Media**. Somma delle durate divisa per il numero di eventi.
+- **Mediana**. Durata che divide gli eventi ordinati in due metà. Coincide con il 50° percentile.
+- **Percentile p**. Soglia sotto la quale si colloca circa la frazione p degli eventi. Per esempio, il 90° percentile descrive la parte alta della distribuzione delle durate.
+- **Deviazione standard**. Misura la dispersione delle durate attorno alla media, nella stessa unità dei dati.
+
+Si mostrano minimo, percentili 25, 50, 75, 90 e 95, massimo, media e deviazione standard. I percentili usano l’interpolazione lineare. Ordinando R durate con indici da 0 a R−1, si calcola `h = (R−1)p` e `j = floor(h)`, poi
+
+```text
+Q(p) = d[j] + (h−j) × (d[min(j+1, R−1)] − d[j])
+```
+
+La deviazione standard è quella della popolazione osservata, `√[Σ(dᵢ−media)² / R]`.
+
+Il grafico per fasce usa gli intervalli in secondi `[0,30)`, `[30,60)`, `[60,120)`, `[120,180)`, `[180,240)`, `[240,300)` e `≥300`. La quota di una fascia è il numero di eventi al suo interno diviso per R. La tabella è disponibile sotto il grafico tramite **Mostra dati**.
+
+L’istogramma dettagliato usa intervalli di 15 secondi, includendo il limite sinistro ed escludendo quello destro.
 
 ## Nel tempo
 
-Si aggrega l'indicatore selezionato per giorno, settimana, mese, trimestre o anno. I bucket includono i periodi senza eventi. Per ogni intervallo la tabella riporta i giorni inclusi, i totali dei tre indicatori e la media giornaliera di quello selezionato. Il grafico permette di passare dal totale alla media calcolata sui giorni inclusi, anche senza eventi. I primi e ultimi bucket possono essere parziali.
+### Aggregazione e media giornaliera
 
-Media mobile giornaliera retrospettiva di finestra w = 7, 30 o 365 giorni: somma dei valori degli ultimi w giorni, incluso il giorno corrente, divisa per w. Solo finestre interamente contenute nella selezione; nessun valore per i primi w−1 giorni. Il filtro non attinge a eventi precedenti alla data iniziale per le medie mobili.
+Gli eventi vengono sommati per giorno, settimana, mese, trimestre o anno. Le settimane vanno da lunedì a domenica. I trimestri iniziano a gennaio, aprile, luglio e ottobre.
 
-Media annua giornaliera = totale annuo della metrica / giorni di calendario inclusi nell'anno. Stagionalità per mese dell'anno = totale della metrica per quel mese (sommato fra anni) / numero di giorni di quel mese inclusi nel periodo. Non è la media non ponderata dei totali mensili.
+Si può visualizzare il totale oppure la media per giorno di calendario. La media divide il totale per i giorni effettivamente inclusi nel periodo. Il primo e l’ultimo intervallo possono essere parziali. Gli intervalli senza eventi rimangono nella serie con valore zero.
 
-YoY dei totali = (V_anno/V_anno_precedente−1)×100; YoY normalizzato = stessa formula sulle medie giornaliere. Non definito se l'anno precedente manca o ha valore zero. La normalizzazione compensa la diversa quantità di giorni, non stagionalità o eventuali lacune. L'anno precedente è quello interno al periodo selezionato.
+### Medie mobili
 
-Streak = sequenza massimale di giorni consecutivi con R giornaliero > 0. Si mostra la più lunga, quella che termina all'ultimo giorno selezionato (zero se inattivo), le prime 20 per lunghezza, e i giorni attivi. Le sequenze sono troncate ai limiti del filtro, anche se iniziate prima.
+Una media mobile rende più leggibile il livello recente degli ascolti, attenuando le oscillazioni giornaliere. Per il giorno t e una finestra di w giorni
+
+```text
+Media mobile(t, w) = somma dei valori dal giorno t−w+1 al giorno t / w
+```
+
+Le finestre disponibili sono 7, 30 e 365 giorni. Comprendono il giorno corrente e i giorni precedenti, inclusi quelli senza ascolti. Si usano solo finestre completamente contenute nel periodo selezionato, quindi i primi w−1 giorni non hanno una media mobile.
+
+### Confronti annuali e stagionalità
+
+La media giornaliera annua divide il totale dell’anno per i giorni inclusi di quell’anno. La stagionalità per mese somma gli ascolti di tutti i mesi omonimi selezionati e divide per i relativi giorni di calendario inclusi.
+
+La variazione rispetto all’anno precedente, o YoY, è `(valore attuale / valore precedente − 1) × 100`. Viene calcolata sui totali e sulle medie giornaliere. Richiede che l’anno precedente sia incluso e abbia valore positivo. Usare le medie giornaliere tiene conto dei diversi giorni osservati, mentre stagionalità e lacune dello storico possono ancora influire.
+
+### Giorni consecutivi di ascolto
+
+Una sequenza di ascolto è una successione di giorni con almeno una riproduzione al giorno. Si mostrano la più lunga, quella che termina all’ultimo giorno selezionato e le prime 20 per lunghezza. Le sequenze sono limitate alle date selezionate.
 
 ## Abitudini
 
-Heatmap 7×24: ogni cella contiene la metrica selezionata per il giorno della settimana e l'ora finale. In modalità media, divide per il numero di occorrenze di quel giorno della settimana nel calendario selezionato, anche se inattive. Se quel giorno manca dal calendario, cella non definita. Grafico per giorno della settimana: somma sulle 24 ore, con lo stesso denominatore. Grafico orario: somma sui 7 giorni; in modalità media divide per tutti i giorni inclusi. Il trend mensile è consultabile in Nel tempo; la distribuzione delle durate per fasce è nella Panoramica. Non si stima il tasso di skip.
+La mappa giorno–ora raggruppa gli ascolti per giorno della settimana e ora di fine locale.
 
-## Classifiche
+- In modalità **Totale**, ogni cella contiene la somma dell’indicatore.
+- In modalità **Media**, la cella viene divisa per quante volte quel giorno della settimana compare nel periodo, inclusi i giorni senza eventi.
 
-Per artista, brano o album si calcolano R, R30 e M su tutti gli eventi corrispondenti nel periodo. Ordinamento decrescente sul valore esatto dell'indicatore scelto; parità risolta per etichetta (collazione italiana) e indice interno. Le posizioni sono ordinali (nessun ex aequo). Le entità a zero rispetto alla metrica scelta non entrano nella classifica. Quota = valore dell'entità / totale della stessa metrica nel periodo, non quota sul solo Top N. Top N da 1 a 1000, grafico fino a 100; tabella ed export fino al N richiesto o al numero disponibile. Periodi annuali, mensili o personalizzati si impostano nei filtri generali. Non si può assumere la coincidenza con Spotify Wrapped.
+Il grafico per giorno della settimana usa lo stesso denominatore. Nel grafico per ora, la modalità media divide per tutti i giorni di calendario selezionati. Un giorno della settimana assente dal periodo produce una media non definita.
 
 ## Diversità e scoperta
 
-Varietà (richness) = numero di artisti, URI o coppie album distinti con almeno un evento positivo; non dipende dal selettore della metrica. Novità = entità la cui prima comparsa assoluta nell'archivio cade nell'intervallo considerato. Prima comparsa osservata non significa primo ascolto nella vita. Le schede delle novità mostrano il numero di prime comparse e il totale distinto della stessa categoria nel periodo. In Scoperte per anno si può scegliere il conteggio oppure la quota di novità, calcolata come nuovi artisti / artisti distinti, nuovi brani / brani distinti e nuovi album / album distinti di ciascun anno. Il filtro del periodo limita sia numeratore sia denominatore. Se il denominatore è zero, la quota è non definita. Il cambio di metrica per Shannon, Gini e quota Top 10 lascia questi conteggi e percentuali basati sulle entità distinte. Ripetizione = evento successivo al primo evento osservato dello stesso URI, anche se precedente al filtro; quota = ripetizioni/R. Eventi con stesso timestamp seguono l'ordine originale del file/rowid.
+### Varietà e prime comparse
 
-La distribuzione degli ascolti per brano conta prima le riproduzioni positive di ogni URI nel periodo selezionato. Per ciascun numero intero k, la barra mostra quanti URI hanno esattamente k riproduzioni. Le classi con frequenza zero restano spazi vuoti sull’asse numerico. La somma delle frequenze è il numero di brani distinti. La somma di k moltiplicato per la sua frequenza è il numero totale di riproduzioni. La quota in tabella divide la frequenza per il numero di brani distinti del periodo. Questo grafico include anche riproduzioni sotto i 30 secondi e usa sempre il conteggio totale, indipendentemente dall’indicatore scelto per gli indici degli artisti.
+La varietà è il numero di artisti, brani o album distinti con almeno una riproduzione nel periodo. Questi conteggi includono anche eventi sotto i 30 secondi.
 
-Shannon riassume il numero degli artisti e quanto gli ascolti sono distribuiti fra loro. Il numero effettivo traduce la stessa varietà nel numero equivalente di artisti ascoltati in egual misura. Il Gini descrive quanto gli ascolti sono distribuiti in modo disuguale fra gli artisti considerati.
+Un’entità è nuova quando la sua prima comparsa nell’intero storico disponibile cade nel periodo selezionato. La data rappresenta la prima osservazione nell’archivio. Una conoscenza precedente all’inizio dello storico rimane sconosciuta.
 
-Per concentrazione e diversità si usa la distribuzione degli artisti: peso x_i = indicatore scelto (R, R30 o millisecondi equivalenti ai minuti); entrano solo artisti con peso > 0. Posto T = somma(x_i), p_i = x_i/T:
+Le schede riportano le novità e il totale distinto nel periodo selezionato. In **Varietà nel tempo** scegli artisti, brani o album e un’aggregazione annuale o mensile. Dieci ascolti dello stesso brano nello stesso mese contribuiscono per uno al conteggio dei brani distinti.
 
-- Shannon H = −somma(p_i ln(p_i)). Logaritmo naturale; H = 0 con un solo artista, massimo ln(n) a quote uniformi tra n artisti.
-- Numero effettivo = exp(H), interpretabile come numero di artisti equiprobabili che darebbe la stessa entropia.
-- Gini = somma[(2i−n−1)x_(i)] / (nT), i da 1 a n, pesi ordinati crescenti. 0 con distribuzione uniforme; massimo teorico per n finito (n−1)/n nel limite di concentrazione. Non corretto per la numerosità, non include artisti a peso zero. Con un solo artista Gini=0: il valore va letto insieme alla varietà, non come misura autonoma della diversità.
-- Quota Top 10 = somma dei dieci maggiori pesi / T (se meno di dieci artisti, tutti quelli con peso positivo).
+**Scoperte nel tempo** divide il totale distinto di ogni intervallo in categorie. Un nome è già conosciuto se compare nello storico prima del primo giorno incluso nell’intervallo. È nuovo se la sua prima comparsa cade nei giorni inclusi. Per i brani nuovi si verifica anche quando è comparso per la prima volta l’artista associato al primo ascolto del brano.
 
-Se T=0, gli indici sono non definiti. H, Gini e quota Top 10 rispondono alla metrica scelta; conteggi distinti e novità no. Variazioni di numerosità, volume, copertura e concentrazione possono alterare questi indici senza un vero cambiamento dei gusti. Non si effettuano rarefazione o test inferenziali.
+Per esempio, a marzo ascolti 50 brani distinti. Di questi, 30 li avevi già ascoltati, 12 sono nuovi brani di artisti che conoscevi prima di marzo e 8 sono nuovi brani di artisti scoperti a marzo. La barra mostra rispettivamente 60%, 24% e 16%. Se scegli l’anno, un artista scoperto a gennaio è un artista nuovo per quell’anno anche per un brano scoperto a marzo.
 
-Jaccard fra anni A e B = cardinalità(A∩B)/cardinalità(A∪B), sugli insiemi di artisti, URI o album con almeno un evento positivo. 0 indica nessuna entità in comune, 1 insiemi uguali; se entrambi vuoti non definito. È non ponderato, indipendente da R30 o minuti. La tabella numerica è espandibile sotto la mappa. La matrice è simmetrica; la diagonale è 1 per insiemi non vuoti. La tabella annuale include anche Jaccard con anno precedente per artisti e brani.
+Se il filtro inizia a metà mese, gli ascolti precedenti al giorno iniziale restano validi per stabilire che cosa conoscevi già. Le percentuali usano come denominatore i soli nomi distinti ascoltati nei giorni inclusi. Con zero presenze il conteggio è zero e la percentuale è indefinita. Il selettore **Scala** e la tabella consentono di leggere anche i conteggi assoluti.
+
+### Quota di riascolti
+
+Ogni evento successivo al primo dello stesso URI è un riascolto, anche quando il primo evento precede il periodo selezionato. La quota è `numero di riascolti / R`. Misura la parte delle riproduzioni dedicata a brani già comparsi nello storico. A parità di timestamp si conserva l’ordine originale degli eventi.
+
+### Distribuzione degli ascolti per brano
+
+Si contano tutte le riproduzioni di ciascun URI nel periodo. La barra in corrispondenza di k indica quanti brani hanno esattamente k riproduzioni. Le classi con frequenza zero rimangono spazi vuoti sull’asse.
+
+La somma delle altezze delle barre coincide con il numero di brani distinti. La somma di ogni k moltiplicato per l’altezza della sua barra coincide con R. La percentuale in tabella divide il numero di brani della classe per tutti i brani distinti del periodo.
+
+### Shannon, numero effettivo e Gini
+
+Questi indici usano il peso di ciascun artista secondo l’indicatore selezionato. Sia xᵢ il peso dell’artista i, T la somma dei pesi e pᵢ = xᵢ / T la sua quota. Si considerano i soli n artisti con peso positivo. Per i minuti, usare millisecondi o minuti dà le stesse quote.
+
+**Shannon** riassume quanti artisti ascolti e quanto distribuisci l’ascolto fra loro.
+
+```text
+H = −Σ pᵢ × ln(pᵢ)
+```
+
+Il logaritmo è naturale. H vale 0 con un solo artista. A parità di n, raggiunge il massimo ln(n) quando tutti hanno la stessa quota. Può aumentare sia con il numero di artisti sia con una distribuzione più uniforme.
+
+**Numero effettivo di artisti** esprime la stessa varietà su una scala più immediata.
+
+```text
+D = exp(H)
+```
+
+Se D vale 20, la distribuzione osservata ha la stessa varietà di 20 artisti ascoltati in egual misura. D è compreso fra 1 e n. Per esempio, due artisti al 50% ciascuno danno D = 2. Con quote 90% e 10%, D è circa 1,38.
+
+**Gini** misura quanto i pesi sono disuguali fra gli artisti considerati. Ordinando i pesi dal più piccolo al più grande, con i da 1 a n
+
+```text
+G = Σ [(2i−n−1) × x(i)] / (n × T)
+```
+
+Vale 0 quando tutti i pesi sono uguali. Cresce quando l’ascolto si concentra su pochi artisti. Con n fissato, il limite superiore è (n−1)/n. Il calcolo usa la versione senza correzione per n ed esclude i pesi nulli. Con un solo artista G vale 0, quindi va letto insieme al numero di artisti e agli altri indici. Due artisti con quote 90% e 10% danno G = 0,40.
+
+La **quota dei primi 10 artisti** è la somma dei dieci maggiori pesi divisa per T. Con dieci artisti o meno vale 100%.
+
+Se T è zero, gli indici sono non definiti. Il cambio di indicatore influenza questi indici, mentre varietà, novità e riascolti continuano a usare tutte le riproduzioni positive.
+
+### Somiglianza fra anni
+
+Jaccard confronta gli insiemi di artisti, brani o album ascoltati in due anni.
+
+```text
+Jaccard = numero di entità presenti in entrambi / numero di entità presenti in almeno uno
+```
+
+Vale 0 per insiemi senza elementi comuni e 100% per insiemi uguali. Se entrambi sono vuoti è non definito. Ogni entità conta una volta, indipendentemente da minuti e riproduzioni. Il filtro del periodo limita i giorni di ogni anno considerato.
+
+## Classifiche
+
+Per ogni artista, brano o album si calcolano i tre indicatori. L’ordinamento usa il valore esatto dell’indicatore selezionato, dal maggiore al minore. Le parità vengono risolte per etichetta in ordine italiano e poi per indice interno. Le posizioni sono consecutive.
+
+Le entità con valore zero per l’indicatore scelto sono escluse. La quota di una voce è il suo valore diviso per il totale dello stesso indicatore nel periodo. Il denominatore comprende anche le voci fuori dalla Top N.
+
+Top N accetta valori da 1 a 1.000. Il grafico mostra fino a 100 voci, mentre tabella ed esportazione arrivano al numero richiesto o a quello disponibile.
+
+### Evoluzione della Top 10
+
+Scegli anno o mese. La graduatoria riparte da zero a ogni intervallo e considera solo i giorni compresi nel filtro generale. Se scegli dal 15 gennaio al 10 marzo, gennaio e marzo hanno copertura parziale.
+
+Il grafico delle **posizioni** mostra quando un nome entra fra i primi dieci. Un’interruzione indica un periodo fuori dalla Top 10. Nel grafico del **volume** puoi seguire gli ascolti dello stesso nome anche quando scende in classifica. Le linee iniziali seguono i primi dieci dell’ultimo intervallo. Il selettore permette di seguire tutti i nomi entrati in classifica almeno una volta.
+
+Nel grafico **Percentuale sul totale**, ogni barra rappresenta un mese o un anno. I colori identificano le posizioni dalla prima alla decima. Il segmento grigio riunisce le altre posizioni. Con 200 riproduzioni su 1.000, il primo artista occupa il 20% della barra. Nei periodi con totale zero la quota è indefinita e la barra rimane vuota. La tabella riporta il nome, il volume, la quota e la copertura di ogni posizione.
 
 ## Artisti
 
-Periodo comune a tutte le schede. In Artisti si scelgono indicatore e aggregazione (giorno, settimana, mese, trimestre, anno). In “Più ascoltati nel periodo” si selezionano al massimo i primi 20 artisti con peso positivo per la metrica e le date attive del confronto. Le parità sono ordinate per nome, poi per indice. In “Tutti” la ricerca è su tutto il dizionario; la lista visualizza fino a 200 risultati. Le selezioni si conservano tra i due elenchi (massimo 30 artisti). Il confronto iniziale mostra i tre artisti con più minuti nell’intero archivio. “Seleziona i primi 3” ricalcola sul periodo e sulla metrica correnti. Il grafico, la graduatoria e il CSV si aggiornano con il periodo generale applicato. Ogni serie è aggregata con le definizioni di Nel tempo; gli artisti senza eventi in un bucket assumono zero. Si confrontano volumi assoluti, non quote o valori normalizzati. Il riepilogo e il CSV riportano i tre indicatori.
+### Confronto delle serie
 
-## Classifiche: evoluzione annuale
+La sezione usa il periodo generale e permette di scegliere indicatore e aggregazione. **Più ascoltati nel periodo** mostra fino a 20 nomi ordinati sulla misura scelta. **Tutti** permette la ricerca nell’intero dizionario e visualizza fino a 200 risultati. Si possono selezionare al massimo 30 artisti.
 
-Per ogni anno incluso nel periodo generale, applica le regole delle Classifiche separatamente con N=10. Il bump chart rappresenta le posizioni (1 in alto, 10 in basso); un'entità fuori Top 10 ha posizione non definita e la linea si interrompe. La vista iniziale mostra solo i nomi nella Top 10 dell’ultimo anno selezionato; è possibile mostrare tutte le entità entrate almeno una volta. Il secondo grafico mostra invece il valore effettivo della metrica anche negli anni fuori Top 10, inclusi gli zeri. La tabella annuale mostra i dieci nomi e il valore scelto; il CSV include anche copertura e tre indicatori. I confronti sono condizionati da periodo, metriche, edizioni dei brani, regole di parità e anni parziali. Non interpretare automaticamente una perdita di posizione come riduzione del tempo di ascolto.
+La selezione iniziale contiene i primi tre per minuti dell’intero archivio. **Seleziona i primi 3** ricalcola la scelta sul periodo e sull’indicatore attivi. Il grafico usa totali per intervallo, includendo zeri negli intervalli senza eventi. La legenda permette di nascondere e mostrare le serie. Riepilogo ed esportazione riportano tutti e tre gli indicatori.
 
-## Limiti trasversali
+### Scheda artista
 
-Nessun dato su durata nominale, genere, motivo di avvio/fine o sessione nella fonte a sei campi. Non si possono calcolare in modo affidabile completamento, skip, sessioni o generi. I risultati non sono inferenze causali e non sono una replica di Wrapped. Le visualizzazioni e i CSV di riepilogo sono arrotondati; per valori esatti usare i millisecondi della fonte. Il report HTML contiene eventi compatti e metadati musicali personali: conservarlo localmente se non si desidera condividerli.
+La scheda usa il periodo generale. Il tempo di ascolto è la somma delle durate in ore. Riproduzioni, giorni distinti, brani e album unici includono tutti gli eventi musicali con durata positiva. **Mesi attivi** conta i mesi con almeno un ascolto dell’artista sul totale dei mesi di calendario toccati dalla selezione, compresi quelli parziali o senza ascolti.
+
+**Prima apparizione** e **Ultimo ascolto** sono le date estreme osservate per l’artista nell’intero archivio. La **posizione assoluta** ordina tutti gli artisti dell’archivio per tempo totale, con lo stesso criterio delle classifiche. Accanto compare la posizione nel periodo, quando l’artista vi ha ascolti. Il **mese di massimo ascolto** è il mese con più minuti nei giorni selezionati. In caso di parità compare il primo in ordine cronologico.
+
+Il grafico annuale ripartisce le ore dell’artista tra gli anni compresi nella selezione. Per canzoni e album, la quota divide il valore della voce per il totale dello stesso artista e dello stesso indicatore nel periodo. La vista iniziale usa le riproduzioni. Il riepilogo mostra le prime cinque voci e accorpa le successive. La tabella e il CSV riportano l’intera distribuzione con peso positivo.
+
+### Artisti nelle stesse sessioni
+
+Spotify fornisce l’ora di fine e la durata di ogni riproduzione. Il progetto stima l’inizio sottraendo la durata dall’ora di fine. Scorrendo gli eventi in ordine di fine, inizia una nuova sessione quando fra la fine dell’evento precedente e l’inizio stimato del successivo passano **più di 30 minuti**. Una pausa di esattamente 30 minuti o una sovrapposizione mantiene la stessa sessione. Una sessione può attraversare la mezzanotte. Pause interne a un brano e registrazioni offline possono rendere imprecisa la stima.
+
+Si considerano le sessioni con almeno un ascolto dell’artista nei giorni selezionati. Un altro artista conta una volta per ogni sessione in cui entrambi hanno un evento nel periodo. Se in 8 delle 20 sessioni dell’artista compare anche un secondo artista, la sua quota è 8/20 = 40%, indipendentemente da quanti suoi brani hai ascoltato in quelle sessioni. Più artisti possono comparire nella stessa sessione, quindi le loro percentuali possono sommare a più del 100%.
+
+## Come leggere i risultati nel loro insieme
+
+Copertura, volume di ascolto, identità dei brani e anni parziali influenzano i confronti. Gli indici descrivono gli eventi disponibili. Il progetto mantiene un’impostazione descrittiva, senza test inferenziali, stime causali o correzioni per la diversa numerosità delle osservazioni.
+
+Il dataset analitico contiene sei campi e manca della durata nominale dei brani. Completamento, motivi di interruzione e generi richiederebbero altre informazioni. I criteri di Spotify Wrapped possono differire da quelli di questo progetto.
+
+Il report HTML incorpora gli eventi compatti e i metadati dello storico personale. La sua condivisione rende disponibili anche questi dati. Il pacchetto preparato per GitHub contiene i sorgenti e le cartelle predisposte, con regole di esclusione per dati e report locali.
