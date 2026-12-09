@@ -1,0 +1,28 @@
+# Dati originali e risultati locali
+/data/raw/*
+!/data/raw/.gitkeep
+/data/processed/*
+!/data/processed/.gitkeep
+/reports/*
+!/reports/.gitkeep
+/spotify_dashboard*.html
+Streaming_History_Audio*.json
+Streaming_History_Video*.json
+report_verifica*.json
+*.csv
+*.sqlite3
+*.sqlite
+*.db
+*.zip
+
+# Ambiente Python e cache
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# File del sistema operativo
+.DS_Store
+Thumbs.db
