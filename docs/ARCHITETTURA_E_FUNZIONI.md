@@ -108,6 +108,7 @@ Il calendario usa date già localizzate in Python. `dayIndex`, `dateOf`, `iso` c
 | `jaccard` | Scorre le chiavi dell'insieme minore e divide l'intersezione per l'unione. |
 | `entityPeriods` | Riusa le mappe annuali o costruisce su richiesta quelle mensili per la categoria scelta. Conserva periodi vuoti ed estremi parziali. |
 | `periodDiversityCharts`, `discoveryBreakdown` | Conteggi distinti e ripartizione delle novità, incluse le prime comparse dell’artista dei brani nuovi. |
+| `artistPatterns`, `renderArtistPatterns` | Riusa giorni e totali del periodo, conta i mesi con almeno due giorni distinti per artista e mostra il diagramma a dispersione. |
 | `profileStats`, `renderArtistProfile` | Scheda individuale, ripartizioni e conteggio degli altri artisti una volta per sessione condivisa nel periodo. |
 | `renderDiversity` | Distribuzione delle riproduzioni per brano, indicatori di diversità per periodo e anno, varietà a barre, scoperte in conteggi o percentuali sui totali distinti, grafici e matrice Jaccard. |
 | `renderArtists` | Usa il periodo comune e offre indicatore, aggregazione e selezione degli artisti. |

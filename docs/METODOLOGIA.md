@@ -197,7 +197,7 @@ Nel grafico **Percentuale sul totale**, ogni barra rappresenta un mese o un anno
 
 ## Artisti
 
-### Confronto delle serie
+### Artisti nel tempo
 
 La sezione usa il periodo generale e permette di scegliere indicatore e aggregazione. **Più ascoltati nel periodo** mostra fino a 20 nomi ordinati sulla misura scelta. **Tutti** permette la ricerca nell’intero dizionario e visualizza fino a 200 risultati. Si possono selezionare al massimo 30 artisti.
 
@@ -207,15 +207,41 @@ La selezione iniziale contiene i primi tre per minuti dell’intero archivio. **
 
 La scheda usa il periodo generale. Il tempo di ascolto è la somma delle durate in ore. Riproduzioni, giorni distinti, brani e album unici includono tutti gli eventi musicali con durata positiva. **Mesi attivi** conta i mesi con almeno un ascolto dell’artista sul totale dei mesi di calendario toccati dalla selezione, compresi quelli parziali o senza ascolti.
 
-**Prima apparizione** e **Ultimo ascolto** sono le date estreme osservate per l’artista nell’intero archivio. La **posizione assoluta** ordina tutti gli artisti dell’archivio per tempo totale, con lo stesso criterio delle classifiche. Accanto compare la posizione nel periodo, quando l’artista vi ha ascolti. Il **mese di massimo ascolto** è il mese con più minuti nei giorni selezionati. In caso di parità compare il primo in ordine cronologico.
+Quattro indicatori sono mostrati nei gruppi **Periodo selezionato** e **Intero storico**. Quando il filtro copre l’intera cronologia disponibile, compare soltanto il gruppo **Intero storico**, con un’unica serie di quattro schede. Questo vale anche per un anno, un mese o un intervallo personalizzato che coincidono con l’intera cronologia.
 
-Il grafico annuale ripartisce le ore dell’artista tra gli anni compresi nella selezione. Per canzoni e album, la quota divide il valore della voce per il totale dello stesso artista e dello stesso indicatore nel periodo. La vista iniziale usa le riproduzioni. Il riepilogo mostra le prime cinque voci e accorpa le successive. La tabella e il CSV riportano l’intera distribuzione con peso positivo.
+- **Primo ascolto / Prima apparizione** e **Ultimo ascolto** sono le date della prima e dell’ultima riproduzione dell’artista nell’intervallo indicato dal gruppo. Nel periodo selezionato si usano esclusivamente le riproduzioni comprese tra le due date del filtro, estremi inclusi. La prima apparizione nello storico è la prima osservata nei dati disponibili.
+- **Mese di massimo ascolto** è il mese con più tempo di ascolto dell’artista. Ogni scheda riporta anche le ore di quel mese. Nel gruppo del periodo selezionato contano soltanto i giorni inclusi nel filtro, anche quando il mese è parziale. Nel gruppo dell’intero storico si usa tutta la cronologia disponibile. In caso di parità compare il primo mese in ordine cronologico.
+- **Posizione nel periodo / Posizione assoluta** ordina gli artisti per tempo di ascolto nel rispettivo intervallo, con lo stesso criterio delle classifiche. La posizione assoluta usa l’intero storico. La posizione nel periodo considera gli artisti con tempo positivo nella selezione.
+
+Se l’artista non ha ascolti nel periodo selezionato, i quattro valori di quel gruppo sono indicati con un trattino. I valori riferiti all’intero storico restano disponibili.
+
+Il grafico **Tempo di ascolto** ripartisce le ore dell’artista per anno, mese, settimana o giorno, secondo l’aggregazione scelta. La vista iniziale usa gli anni. Si applica sempre il periodo generale, includendo con valore zero gli intervalli senza ascolti. Le settimane vanno da lunedì a domenica e sono etichettate con la data del lunedì. Negli intervalli iniziali e finali contano soltanto i giorni inclusi nel filtro, anche quando il lunedì della settimana precede la selezione. La tabella **Mostra dati** e il CSV usano la stessa aggregazione del grafico.
+
+Per canzoni e album, la quota divide il valore della voce per il totale dello stesso artista e dello stesso indicatore nel periodo. La vista iniziale usa le riproduzioni. Il riepilogo mostra le prime cinque voci e accorpa le successive. La tabella e il CSV riportano l’intera distribuzione con peso positivo.
 
 ### Artisti nelle stesse sessioni
 
 Spotify fornisce l’ora di fine e la durata di ogni riproduzione. Il progetto stima l’inizio sottraendo la durata dall’ora di fine. Scorrendo gli eventi in ordine di fine, inizia una nuova sessione quando fra la fine dell’evento precedente e l’inizio stimato del successivo passano **più di 30 minuti**. Una pausa di esattamente 30 minuti o una sovrapposizione mantiene la stessa sessione. Una sessione può attraversare la mezzanotte. Pause interne a un brano e registrazioni offline possono rendere imprecisa la stima.
 
 Si considerano le sessioni con almeno un ascolto dell’artista nei giorni selezionati. Un altro artista conta una volta per ogni sessione in cui entrambi hanno un evento nel periodo. Se in 8 delle 20 sessioni dell’artista compare anche un secondo artista, la sua quota è 8/20 = 40%, indipendentemente da quanti suoi brani hai ascoltato in quelle sessioni. Più artisti possono comparire nella stessa sessione, quindi le loro percentuali possono sommare a più del 100%.
+
+### Intensità e costanza degli artisti
+
+Ogni artista ascoltato nel periodo ha due coordinate. Tutte le riproduzioni musicali con durata positiva contribuiscono al calcolo.
+
+- **Intensità (asse X)** = minuti totali dell’artista / giorni distinti in cui lo hai ascoltato. Ripetere un brano dieci volte nello stesso giorno aumenta i minuti, mentre il giorno conta una volta.
+- **Costanza (asse Y)** = mesi in cui hai ascoltato l’artista in almeno due giorni distinti / mesi in cui hai ascoltato musica di qualsiasi artista. Lo stesso denominatore vale per tutti e comprende anche i mesi con un solo giorno di musica. Nei mesi parziali contano solo i giorni inclusi nel filtro. Un periodo senza musica produce una vista vuota.
+
+Per esempio, 240 minuti in 12 giorni danno un’intensità di 20 minuti per giorno di ascolto. Se l’artista raggiunge due giorni distinti in 4 dei 10 mesi con musica, la sua costanza è 40%. In una selezione di un solo mese con musica la costanza può valere solo 0% o 100%.
+
+Le due linee dividono il grafico in quattro gruppi. Le soglie iniziali sono 20 minuti per giorno di ascolto e 50% dei mesi. Sono criteri descrittivi modificabili. Un valore esattamente sulla soglia rientra nella fascia alta.
+
+| | Intensità sotto soglia | Intensità pari o sopra soglia |
+|---|---|---|
+| Costanza pari o sopra soglia | Presenze costanti | Artisti del cuore |
+| Costanza sotto soglia | Ascolti occasionali | Passioni concentrate |
+
+La vista iniziale mostra i primi 50 artisti per tempo di ascolto nei giorni selezionati. Puoi visualizzare i primi 100 o tutti. La selezione delle voci visualizzate e le soglie lasciano invariati i due indici. La tabella mostra anche giorni, mesi e minuti usati nel calcolo.
 
 ## Come leggere i risultati nel loro insieme
 

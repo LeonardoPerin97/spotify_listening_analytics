@@ -143,6 +143,8 @@ Il **Periodo di analisi** è condiviso da tutte le schede. Con **Anno** o **Mese
 
 In **Artisti → Scheda artista**, cerca un nome e premi **Apri scheda** o **Invio**. Trovi le ore annuali, i mesi attivi, le date, il picco mensile, la posizione assoluta, le quote di brani e album e gli artisti presenti nelle stesse sessioni. Le sessioni sono stimate con una soglia di pausa di 30 minuti.
 
+In **Artisti → Intensità e costanza** ogni punto rappresenta un artista. Puoi variare le soglie dei quattro gruppi, visualizzare tutti i nomi e selezionare un punto per aprirne la scheda.
+
 I tooltip mostrano i conteggi delle riproduzioni senza decimali. Le medie giornaliere e mobili mantengono i decimali.
 
 Grafici con zoom, legenda, tooltip e download PNG; tabelle con download CSV (punto e virgola, BOM UTF-8, valori visualizzati arrotondati). I tre indicatori restano distinti: riproduzioni positive, riproduzioni ≥30 secondi e minuti effettivi. Da tastiera puoi usare le frecce nella barra delle sezioni e i tasti Home ed End.

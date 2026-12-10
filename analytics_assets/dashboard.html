@@ -7,20 +7,27 @@
 <body>
 <a class="skip-link" href="#panel">Vai al contenuto</a>
 <header class="sidebar"><div class="wrap mast">
-  <div class="brand"><svg class="brandmark" aria-hidden="true" viewBox="0 0 42 42" fill="none"><rect width="42" height="42" rx="13" fill="#6EF0CE"/><path d="M9 22v-4m6 11V13m6 21V8m6 19V15m6 8v-4" stroke="#113F42" stroke-width="3.5" stroke-linecap="round"/></svg><h1>Spotify <span>Listening Analytics</span></h1></div>
+  <div class="brand"><svg class="brandmark" aria-hidden="true" viewBox="0 0 42 42" fill="none"><rect width="42" height="42" rx="13" fill="#1ED760"/><path d="M9 22v-4m6 11V13m6 21V8m6 19V15m6 8v-4" stroke="#092412" stroke-width="3.5" stroke-linecap="round"/></svg><h1>Spotify <span>Listening Analytics</span></h1></div>
   <nav id="tabs" aria-label="Sezioni" role="tablist"></nav>
 </div></header>
 <main class="workspace">
   <div class="workspace-content">
   <h2 id="viewTitle">Panoramica</h2>
-  <section id="globalFilters" class="filterbox" aria-label="Periodo di analisi">
+  <section id="globalFilters" class="filterbox" aria-labelledby="periodTitle">
+    <div class="period-summary">
+      <span id="periodTitle" class="period-title">Periodo di analisi</span>
+      <span id="rangeInfo" class="small" aria-live="polite"></span>
+    </div>
     <form id="periodForm" class="controls">
-      <label>Periodo di analisi<select id="preset"><option value="all">Intero storico</option><option value="year">Anno</option><option value="month">Mese</option><option value="custom">Date personalizzate</option></select></label>
-      <label id="yearWrap" hidden>Anno<select id="year"></select></label><label id="monthWrap" hidden>Mese<select id="month"></select></label>
-      <div id="periodSteps" class="period-steps" hidden><button type="button" id="prevPeriod" aria-label="Periodo precedente" title="Periodo precedente">‹</button><button type="button" id="nextPeriod" aria-label="Periodo successivo" title="Periodo successivo">›</button></div>
-      <label id="startWrap" hidden>Dal<input id="start" type="date"></label><label id="endWrap" hidden>Al<input id="end" type="date"></label>
+      <div class="period-fields">
+        <label class="period-mode"><span class="visually-hidden">Periodo di analisi</span><select id="preset"><option value="all">Intero storico</option><option value="year">Anno</option><option value="month">Mese</option><option value="custom">Date personalizzate</option></select></label>
+        <label id="yearWrap" hidden><span class="visually-hidden">Anno</span><select id="year"></select></label><label id="monthWrap" hidden><span class="visually-hidden">Mese</span><select id="month"></select></label>
+        <div id="periodSteps" class="period-steps" hidden><button type="button" id="prevPeriod" aria-label="Periodo precedente" title="Periodo precedente">‹</button><button type="button" id="nextPeriod" aria-label="Periodo successivo" title="Periodo successivo">›</button></div>
+        <label id="startWrap" hidden>Dal<input id="start" type="date"></label><label id="endWrap" hidden>Al<input id="end" type="date"></label>
+      </div>
       <button id="apply" type="submit" class="primary" hidden>Applica</button><button id="reset" type="button" hidden>Ripristina</button>
-    </form><span id="rangeInfo" class="small" aria-live="polite"></span><div id="globalError" class="error" role="alert"></div>
+    </form>
+    <div id="globalError" class="error" role="alert"></div>
   </section>
   <div id="status" role="status" aria-live="polite"></div><section id="panel" role="tabpanel" tabindex="0"></section>
   </div>
