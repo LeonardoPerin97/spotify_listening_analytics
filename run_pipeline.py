@@ -131,7 +131,10 @@ def update_dashboard(input_path, force, timezone):
             return report
         raise FileNotFoundError('Copia i JSON Spotify in data/raw/ oppure i dati puliti in data/processed/.')
 
-    dependencies = [source, ROOT / 'build_dashboard.py', *sorted((ROOT / 'analytics_assets').glob('dashboard.*'))]
+    assets = ROOT / 'analytics_assets'
+    dependencies = [source, ROOT / 'build_dashboard.py', assets / 'dashboard.html',
+                    assets / 'dashboard.css', assets / 'js' / 'modules.json',
+                    *dashboard.javascript_files(assets)]
     signature = {'files': fingerprints(dependencies), 'timezone': timezone}
     previous_dashboard = state.get('dashboard')
     if previous_dashboard is None:

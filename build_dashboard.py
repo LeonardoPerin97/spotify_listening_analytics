@@ -156,6 +156,26 @@ def script_json(data):
             .replace('\u2028', '\\u2028').replace('\u2029', '\\u2029'))
 
 
+def javascript_files(assets):
+    """Elenca i moduli nell'ordine condiviso da generatore, launcher e test."""
+    folder = assets / 'js'
+    names = json.loads((folder / 'modules.json').read_text(encoding='utf-8'))
+    if not isinstance(names, list) or not names or any(not isinstance(name, str) for name in names):
+        raise ValueError('modules.json deve contenere un elenco non vuoto di percorsi JavaScript.')
+    files = []
+    for name in names:
+        relative = Path(name)
+        if relative.is_absolute() or '..' in relative.parts or relative.suffix != '.js':
+            raise ValueError(f'Percorso del modulo non valido: {name}')
+        path = folder / relative
+        if not path.is_file():
+            raise FileNotFoundError(f'Modulo JavaScript mancante: {path}')
+        files.append(path)
+    if len(set(files)) != len(files):
+        raise ValueError('modules.json contiene moduli duplicati.')
+    return files
+
+
 def build_report(data, output):
     """Incorpora CSS, JavaScript, Plotly e dati in un unico HTML portatile."""
     from plotly.offline import get_plotlyjs
@@ -166,7 +186,7 @@ def build_report(data, output):
         '<!-- CSS -->': (assets / 'dashboard.css').read_text(encoding='utf-8'),
         '/* PLOTLY */': get_plotlyjs(),
         '/* DATA */': 'const DATA = ' + script_json(data) + ';',
-        '/* APP */': (assets / 'dashboard.js').read_text(encoding='utf-8'),
+        '/* APP */': '\n\n'.join(path.read_text(encoding='utf-8').rstrip() for path in javascript_files(assets)) + '\n',
     }
     # Sostituisce una sola volta ciascun segnaposto; gli input musicali sono JSON.
     for marker, value in replacements.items():

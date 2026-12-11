@@ -1,7 +1,11 @@
 // Verifiche numeriche in memoria, senza browser né dati personali.
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const source=fs.readFileSync(path.join(__dirname,'../analytics_assets/dashboard.js'),'utf8');
+const moduleFolder=path.join(__dirname,'../analytics_assets/js');
+const modules=JSON.parse(fs.readFileSync(path.join(moduleFolder,'modules.json'),'utf8'));
+assert.equal(modules.length,new Set(modules).size);
+assert.equal(modules.at(-1),'main.js');
+const source=modules.map(name=>fs.readFileSync(path.join(moduleFolder,name),'utf8').trimEnd()).join('\n\n')+'\n';
 const fake={addEventListener(){},setAttribute(){},querySelectorAll(){return [];},focus(){}};
 const data={first:'2024-03-31',last:'2025-01-01',artists:['A','B','C'],tracks:[['a','A','A'],['b','B','B'],['c','C','C']],albums:[['A','A'],['B','B'],['C','C']],events:[[0,1,500000,2,2,2,0],[1,1,100000,0,0,0,1],[1,2,10000,1,1,1,1],[1,3,20000,1,1,1,1]]};
 const ctx=vm.createContext({DATA:data,document:{getElementById(){return fake;}},assert});
@@ -239,7 +243,7 @@ for (let tab = 0; tab < 6; tab++) {
 getInterfaceNode('preset').value = 'custom';
 runInterface('state.lo=1;state.hi=3;goToTab(4)');
 assert.equal(getInterfaceNode('rangeInfo').hidden, false);
-assert.match(getInterfaceNode('rangeInfo').textContent, /3 giorni/);
+assert.match(getInterfaceNode('rangeDays').textContent, /3 giorni/);
 console.log('OK: nomi delle sezioni e cambio di vista delle classifiche.');
 console.log('OK: intervallo sempre visibile e distribuzione dei conteggi per brano.');
 
@@ -466,3 +470,79 @@ profileSeries=profileGrain('month');
 assert.deepEqual(Array.from(profileSeries.y),[0,0]);
 assert.doesNotMatch(getPanel('panel').innerHTML,/NaN|undefined|Infinity/);
 console.log('OK: aggregazioni della scheda artista, settimane lun–dom, intervalli parziali, zeri e dati esportabili.');
+
+// La barra mantiene separati il periodo applicato e le date in modifica.
+const periodContext=vm.createContext({
+  DATA:{...data,first:'2024-01-01',last:'2025-03-31'},
+  document:{getElementById:getInterfaceNode,querySelectorAll(){return []}},
+  window:ctx.window,Plotly:ctx.Plotly
+});
+const checkPeriod=expression=>vm.runInContext(expression,periodContext);
+checkPeriod(source.slice(0,source.lastIndexOf('presetDates();render();')));
+const periodNode=getInterfaceNode;
+periodNode('preset').value='all';
+periodNode('preset').onchange();
+assert.equal(periodNode('apply').disabled,true);
+assert.equal(periodNode('rangeDays').textContent,'456 giorni');
+assert.equal(checkPeriod('compactPeriodName(0,0)'),'1 gennaio 2024');
+assert.equal(checkPeriod('compactPeriodName(0,30)'),'1–31 gennaio 2024');
+assert.match(checkPeriod('compactPeriodName(0,lastIndex)'),/2024.*2025/);
+const appliedRange=periodNode('rangeInfo').textContent;
+periodNode('preset').value='custom';
+periodNode('preset').onchange();
+assert.equal(periodNode('apply').hidden,false);
+assert.equal(periodNode('apply').disabled,true);
+periodNode('end').value='2024-01-31';
+periodNode('end').oninput();
+assert.equal(periodNode('apply').disabled,false);
+assert.equal(periodNode('rangeInfo').textContent,appliedRange);
+assert.equal(checkPeriod('state.hi'),checkPeriod('lastIndex'));
+periodNode('periodForm').onsubmit({preventDefault(){}});
+assert.equal(checkPeriod('state.hi'),30);
+assert.equal(periodNode('apply').disabled,true);
+assert.equal(periodNode('rangeInfo').textContent,'1–31 gennaio 2024');
+assert.equal(periodNode('rangeDays').textContent,'31 giorni');
+periodNode('start').value='2024-02-02';
+periodNode('start').oninput();
+assert.equal(periodNode('apply').disabled,false);
+periodNode('periodForm').onsubmit({preventDefault(){}});
+assert.match(periodNode('globalError').textContent,/Periodo non valido/);
+assert.equal(checkPeriod('state.hi'),30);
+periodNode('start').value='2024-01-01';
+periodNode('start').oninput();
+assert.equal(periodNode('apply').disabled,true);
+assert.equal(periodNode('globalError').textContent,'');
+periodNode('preset').value='month';
+periodNode('year').value='2024';
+periodNode('month').value='11';
+periodNode('preset').onchange();
+assert.match(periodNode('month').innerHTML,/>Dicembre<\/option>/);
+assert.equal(periodNode('periodSteps').hidden,false);
+assert.equal(periodNode('monthWrap').hidden,false);
+assert.equal(periodNode('yearWrap').hidden,false);
+periodNode('nextPeriod').onclick();
+assert.equal(periodNode('month').value,'0');
+assert.equal(periodNode('year').value,'2025');
+assert.equal(periodNode('rangeInfo').textContent,'1–31 gennaio 2025');
+assert.equal(periodNode('apply').disabled,true);
+periodNode('nextPeriod').onclick();
+periodNode('nextPeriod').onclick();
+assert.equal(periodNode('nextPeriod').disabled,true);
+assert.equal(periodNode('rangeDays').textContent,'31 giorni');
+periodNode('preset').value='year';
+periodNode('year').value='2024';
+periodNode('preset').onchange();
+assert.equal(periodNode('monthWrap').hidden,true);
+assert.equal(periodNode('periodSteps').hidden,false);
+assert.equal(periodNode('rangeDays').textContent,'366 giorni');
+periodNode('reset').onclick();
+assert.equal(periodNode('preset').value,'all');
+assert.equal(periodNode('periodSteps').hidden,true);
+assert.equal(periodNode('apply').disabled,true);
+assert.equal(periodNode('rangeDays').textContent,'456 giorni');
+assert.match(template,/id="reset"[^>]*>Tutto lo storico<\/button>/);
+assert.match(template,/id="apply"[^>]*disabled/);
+assert.ok(template.indexOf('id="prevPeriod"')<template.indexOf('id="monthWrap"'));
+assert.ok(template.indexOf('id="monthWrap"')<template.indexOf('id="yearWrap"'));
+assert.ok(template.indexOf('id="yearWrap"')<template.indexOf('id="nextPeriod"'));
+console.log('OK: periodo compatto, date da applicare, ripristino, mesi completi e frecce tra anni.');

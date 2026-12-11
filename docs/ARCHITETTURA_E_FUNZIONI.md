@@ -68,14 +68,36 @@ Il preparatore conserva solo musica con durata positiva. Confronta tutte le regi
 | `load_data(path,timezone)` | Valida tutti gli eventi, converte timestamp a UTC, ordina stabilmente per istante reale, converte in fuso scelto, costruisce dizionari ed eventi compatti. Non elimina righe. |
 | `get_id` (interna a load_data) | Associa una chiave a un indice intero, aggiungendo l'etichetta soltanto alla prima comparsa. |
 | `script_json(data)` | Serializza JSON senza spazi superflui ed esegue escaping di caratteri sensibili per inserimento sicuro nel tag script. |
-| `build_report(data,output)` | Legge template/CSS/JS e libreria Plotly installata; sostituisce i quattro segnaposto; crea cartella e scrive l'HTML autonomo. |
+| `javascript_files(assets)` | Legge `js/modules.json`, verifica percorsi e duplicati e restituisce i moduli nell’ordine dichiarato. Segnala i file mancanti. |
+| `build_report(data,output)` | Incorpora template, CSS, moduli JavaScript ordinati, Plotly e dati in un unico HTML autonomo. |
 | `main()` | Interpreta input, output, fuso; impedisce di scrivere sul file sorgente; segnala errori di input, stampa origine, conteggi, minuti e destinazione. |
 
 Il payload contiene `first`, `last` (date locali), `zone`, `totalMs`, `artists` (nomi), `tracks` ([URI,titolo,artista]), `albums` ([titolo,artista]), `events` (righe [indice giorno, ora locale, ms, id brano, id artista, id album, id sessione stimata]). Indici a base zero; il giorno 0 è la prima data. Gli ID sono interni, non ID Spotify. Il generatore assegna un progressivo di sessione quando la pausa stimata tra due eventi supera i 30 minuti. La conversione non conserva nel report il timestamp preciso al secondo, ma il CSV/SQLite sì. A parità di timestamp si conserva l'ordine delle righe CSV o rowid. Vengono caricati gli eventi in memoria e ordinati: O(n log n) nel caso generale, memoria O(n) più dizionari. Le due fonti producono lo stesso payload se hanno gli stessi record e lo stesso ordine per timestamp uguali.
 
-Dipendenze: `plotly` fornisce il bundle JS locale; `tzdata` rende disponibili i fusi IANA anche su Windows; nessuna dipendenza da pandas o da SQLite esterno (sqlite3 è incluso in Python). `dashboard.html` definisce intestazione, filtri, schede, pannello e metodologia; `dashboard.css` definisce layout responsivo, tabelle, tipografia e stati; `dashboard.js` gestisce calcoli e interazioni. Modificare i sorgenti e rigenerare l'HTML, non modificare direttamente il file generato.
+`plotly` fornisce il bundle JavaScript locale e `tzdata` rende disponibili i fusi IANA anche su Windows. Python include sqlite3. `dashboard.html` definisce la struttura dell’interfaccia e `dashboard.css` ne definisce layout e stati. I moduli in `analytics_assets/js/` gestiscono calcoli e interazioni. Le modifiche ai sorgenti vengono incorporate nel report attraverso la rigenerazione.
 
-## 3. JavaScript — dashboard.js
+## 3. JavaScript modulare
+
+### Organizzazione dei sorgenti
+
+| File in `analytics_assets/js/` | Responsabilità |
+|---|---|
+| `modules.json` | Elenco ordinato dei file da assemblare |
+| `core.js` | Formattazione comune, calendario, indici e dizionari derivati dai dati |
+| `state.js` | Selezioni, impostazioni delle viste e nomi delle sezioni |
+| `analysis.js` | Aggregazioni, classifiche, diversità, sessioni e statistiche degli artisti |
+| `components.js` | Selettori, schede, tabelle, CSV e interazioni condivise |
+| `charts.js` | Configurazione di Plotly e costruzione di linee e barre |
+| `pages/overview.js` | Panoramica e distribuzione delle durate |
+| `pages/timeline.js` | Andamento nel tempo, medie mobili e confronti annuali |
+| `pages/habits.js` | Giorni della settimana e orari |
+| `pages/diversity.js` | Varietà, scoperte e somiglianza fra anni |
+| `pages/rankings.js` | Classifiche del periodo ed evoluzione delle Top 10 |
+| `pages/artists.js` | Confronto nel tempo, scheda artista e intensità/costanza |
+| `navigation.js` | Periodo generale, navigazione e collegamento fra controlli e viste |
+| `main.js` | Selezione iniziale e avvio della dashboard |
+
+Il generatore concatena questi moduli JavaScript classici in un unico script. Funzioni e stato condividono l’ambito dello script assemblato. L’ordine del manifest inizializza prima dati, stato e componenti, quindi esegue `main.js`. I test JavaScript leggono lo stesso manifest. Il launcher include nelle firme il manifest e ogni modulo dichiarato, così rileva modifiche di contenuto e ordine.
 
 ### Stato, indici, aggregazione
 
@@ -135,7 +157,7 @@ Il calendario usa date già localizzate in Python. `dayIndex`, `dateOf`, `iso` c
 | `render` | Aggiorna navigazione e stato periodo, chiama sezione corrente o mostra errore. |
 | `presetDates` | Imposta date da preset anno/mese/intero; segnala mesi fuori copertura. |
 
-I moduli HTML di Top N e del periodo usano un unico handler submit per pulsante e tasto Invio. I controlli impediscono di applicare un Top N non intero o fuori limite e periodi con date invalide o invertite. Gli handler finali gestiscono schede, date, Applica/Ripristina e avvio. Il report usa risorse incorporate e non richiede Internet. I limiti dei grafici (100 barre, 30 artisti) riducono la complessità visiva; non campionano i dati. La memoria dipende dal numero di eventi, entità, giorni e grafici; gli export molto più grandi possono richiedere più RAM. Le funzioni statistiche sono in JS per aggiornare in tempo reale senza rigenerare l'HTML.
+I moduli HTML di Top N e del periodo usano un unico handler submit per pulsante e tasto Invio. I controlli impediscono di applicare un Top N non intero o fuori limite e periodi con date invalide o invertite. `syncPeriodApply` abilita Applica quando le date personalizzate differiscono dall’intervallo applicato. Gli handler finali gestiscono schede, date, Applica/Tutto lo storico e avvio. Il report usa risorse incorporate e non richiede Internet. I limiti dei grafici (100 barre, 30 artisti) riducono la complessità visiva; non campionano i dati. La memoria dipende dal numero di eventi, entità, giorni e grafici; gli export molto più grandi possono richiedere più RAM. Le funzioni statistiche sono in JS per aggiornare in tempo reale senza rigenerare l'HTML.
 
 ## 4. Errori e manutenzione
 

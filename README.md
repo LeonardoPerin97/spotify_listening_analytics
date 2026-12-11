@@ -139,7 +139,7 @@ In **Classifiche** alterna **Classifica del periodo** ed **Evoluzione della Top 
 
 **Nel tempo** e **Artisti** consentono anche il raggruppamento per **Trimestre** (T1 gennaio–marzo, T2 aprile–giugno, T3 luglio–settembre, T4 ottobre–dicembre). In **Nel tempo**, scegli **Totale** o **Media giornaliera** nel grafico dell’andamento. La media divide per tutti i giorni selezionati in ciascun intervallo, compresi quelli senza ascolti.
 
-Il **Periodo di analisi** è condiviso da tutte le schede. Con **Anno** o **Mese**, le frecce passano direttamente all’intervallo adiacente. L’intervallo effettivo delle date è sempre visibile, anche scegliendo **Intero storico**. **Artisti** consente di scegliere indicatore e aggregazione. **Più ascoltati nel periodo** mostra fino a 20 artisti ordinati secondo l’indicatore e le date del confronto; **Tutti** cerca nell’intero storico. Cambiare elenco conserva la selezione. **Seleziona i primi 3** sostituisce la selezione con i primi tre del periodo; puoi confrontare fino a 30 artisti. I risultati si aggiornano subito.
+Il **Periodo di analisi** è condiviso da tutte le schede. Con **Anno** o **Mese**, le frecce ai lati della selezione passano direttamente all’intervallo adiacente. Puoi anche scegliere direttamente il mese o l’anno. L’intervallo applicato è sempre visibile in forma compatta, con il numero di giorni accanto al titolo. Con **Date personalizzate**, **Applica** si attiva quando modifichi le date. Il pulsante o il tasto **Invio** confermano la selezione. **Tutto lo storico** torna all’intera cronologia disponibile. **Artisti** consente di scegliere indicatore e aggregazione. **Più ascoltati nel periodo** mostra fino a 20 artisti ordinati secondo l’indicatore e le date del confronto; **Tutti** cerca nell’intero storico. Cambiare elenco conserva la selezione. **Seleziona i primi 3** sostituisce la selezione con i primi tre del periodo; puoi confrontare fino a 30 artisti. I risultati si aggiornano subito.
 
 In **Artisti → Scheda artista**, cerca un nome e premi **Apri scheda** o **Invio**. Trovi le ore annuali, i mesi attivi, le date, il picco mensile, la posizione assoluta, le quote di brani e album e gli artisti presenti nelle stesse sessioni. Le sessioni sono stimate con una soglia di pausa di 30 minuti.
 
@@ -166,9 +166,20 @@ Grafici con zoom, legenda, tooltip e download PNG; tabelle con download CSV (pun
 | `data/processed/` | CSV, SQLite e report diagnostico generati |
 | `reports/` | Dashboard HTML generate |
 | `analytics_assets/` | Template HTML, foglio CSS e logica JavaScript |
+| `analytics_assets/js/modules.json` | Elenco ordinato dei moduli JavaScript da incorporare nell’HTML |
+| `analytics_assets/js/` | Moduli condivisi per dati, stato, analisi, componenti, grafici e navigazione |
+| `analytics_assets/js/pages/` | Codice delle sei pagine della dashboard |
 | `requirements.txt` | Dipendenze Python |
 | `docs/` | Metodologia, architettura e verifiche riproducibili |
 | `tests/` | Test con dati sintetici |
 | `.gitignore` | Regole per escludere dati personali, risultati generati e ambiente virtuale |
 
 Le esecuzioni creano localmente `data/processed/` con CSV, SQLite e report diagnostico e `reports/` con la dashboard. L’HTML incorpora la cronologia musicale personale. Le regole di `.gitignore` escludono i contenuti di `data/raw/`, `data/processed/` e `reports/`, gli export Spotify e gli archivi ZIP dai commit Git. I file `.gitkeep` mantengono visibili le tre cartelle vuote nel repository. I template in `analytics_assets/` sono sorgenti del progetto e vengono versionati.
+
+## Organizzazione del JavaScript
+
+I sorgenti sono suddivisi per responsabilità. `core.js` prepara indici e dizionari, `state.js` raccoglie le selezioni, `analysis.js` contiene calcoli e aggregazioni, `components.js` costruisce gli elementi dell’interfaccia e `charts.js` configura Plotly. I file in `pages/` compongono le sei pagine. `navigation.js` gestisce filtri e navigazione, mentre `main.js` avvia la dashboard.
+
+`build_dashboard.py` legge i file nell’ordine dichiarato in `analytics_assets/js/modules.json` e li incorpora in un unico script nel report HTML, insieme a CSS, Plotly e dati. Per aggiornare il report esegui `python run_pipeline.py`. Il launcher controlla le firme del manifest e di tutti i moduli elencati. Il generatore Python esegue l’assemblaggio dei sorgenti.
+
+Per intervenire su una pagina, modifica il relativo file in `pages/`. Per aggiungere un modulo, inserisci il percorso relativo alla cartella `js/` in `modules.json`, collocandolo prima dei file che ne inizializzano i valori. `main.js` avvia l’applicazione dopo il caricamento degli altri moduli.
