@@ -1,6 +1,5 @@
 """Controlli del launcher e del riuso dei risultati già disponibili."""
 import io
-import json
 import os
 import subprocess
 import tempfile
@@ -26,12 +25,10 @@ class TestPipeline(unittest.TestCase):
         self.report = self.reports / 'spotify_dashboard.html'
         self.source = self.processed / 'streaming_history_musicale.csv'
         for name in ['prepare_history.py', 'build_dashboard.py', 'analytics_assets/dashboard.html',
-                     'analytics_assets/dashboard.css', 'analytics_assets/js/core.js',
-                     'analytics_assets/js/main.js']:
+                     'analytics_assets/dashboard.css', 'analytics_assets/dashboard.js']:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('sorgente di prova')
-        (self.root / 'analytics_assets/js/modules.json').write_text(json.dumps(['core.js', 'main.js']))
         self.addCleanup(patch.stopall)
         patch.object(pipeline, 'ROOT', self.root).start()
         patch.object(pipeline.dashboard, 'ROOT', self.root).start()
@@ -40,7 +37,7 @@ class TestPipeline(unittest.TestCase):
     def execute_stage(self, command, **options):
         self.assertEqual(options, {'cwd':self.root, 'check':True})
         if Path(command[1]).name == 'prepare_history.py':
-            self.source.write_text('dati elaborati')
+            (Path(command[command.index('--output') + 1]) / self.source.name).write_text('dati elaborati')
         else:
             output = Path(command[command.index('--output') + 1])
             output.write_text('<html>dashboard di prova</html>')
@@ -106,34 +103,6 @@ class TestPipeline(unittest.TestCase):
         self.run_pipeline()
         self.assertEqual(self.process.call_count, 1)
 
-    def test_module_change_with_same_timestamp_builds_dashboard(self):
-        self.make_ready()
-        module = self.root / 'analytics_assets/js/core.js'
-        stamp = module.stat()
-        module.write_text('modulo aggiornato')
-        os.utime(module, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
-        self.run_pipeline()
-        self.assertEqual(self.process.call_count, 1)
-        self.assertEqual(Path(self.process.call_args.args[0][1]).name, 'build_dashboard.py')
-
-    def test_module_order_change_builds_dashboard(self):
-        self.make_ready()
-        manifest = self.root / 'analytics_assets/js/modules.json'
-        stamp = manifest.stat()
-        manifest.write_text(json.dumps(['main.js', 'core.js']))
-        os.utime(manifest, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
-        self.run_pipeline()
-        self.assertEqual(self.process.call_count, 1)
-
-    def test_missing_module_preserves_existing_report(self):
-        self.make_ready()
-        original = self.report.read_bytes()
-        (self.root / 'analytics_assets/js/core.js').unlink()
-        with self.assertRaisesRegex(FileNotFoundError, 'Modulo JavaScript mancante'):
-            self.run_pipeline()
-        self.assertEqual(self.report.read_bytes(), original)
-        self.process.assert_not_called()
-
     def test_report_only_can_be_opened(self):
         self.report.write_text('<html>report portatile</html>')
         self.assertEqual(self.run_pipeline(), self.report)
@@ -144,9 +113,10 @@ class TestPipeline(unittest.TestCase):
             self.run_pipeline()
         self.process.assert_not_called()
 
-    def test_failed_build_preserves_report_and_reuses_preparation(self):
+    def test_failed_build_preserves_generation_and_retries_both_stages(self):
         self.make_ready()
         original = self.report.read_bytes()
+        prepared = self.source.read_bytes()
         self.add_raw('Streaming_History_Audio_2025.json')
 
         def fail_build(command, **options):
@@ -159,10 +129,11 @@ class TestPipeline(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_pipeline()
         self.assertEqual(self.report.read_bytes(), original)
+        self.assertEqual(self.source.read_bytes(), prepared)
         self.process.reset_mock()
         self.process.side_effect = self.execute_stage
         self.run_pipeline()
-        self.assertEqual(self.process.call_count, 1)
+        self.assertEqual(self.process.call_count, 2)
         self.assertEqual(Path(self.process.call_args.args[0][1]).name, 'build_dashboard.py')
 
     def test_force_updates_every_stage(self):

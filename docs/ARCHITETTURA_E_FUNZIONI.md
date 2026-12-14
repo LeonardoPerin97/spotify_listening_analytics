@@ -1,173 +1,97 @@
-# Architettura e riferimento delle funzioni
+# Architettura e funzioni
 
-## Flusso di esecuzione
+La pipeline usa file locali e costruisce una pagina autonoma. Chi apre l’HTML non deve installare Python. Il generatore incorpora anche Plotly, senza CDN. Le formule e i denominatori sono in [Metodologia](METODOLOGIA.md).
 
-Il progetto ha due fasi indipendenti. La prima, `prepare_history.py`, interpreta l'export originale e produce CSV e SQLite equivalenti, più un JSON diagnostico. La seconda, `build_dashboard.py`, legge **uno solo** di questi file, valida gli eventi e genera HTML. Se hai già il CSV, la prima fase non serve. Il browser riceve i dati compatti nell'HTML e calcola le statistiche in JavaScript ogni volta che cambi i filtri. Non serve un server, né un account Spotify, né una chiamata API.
+## Fasi e responsabilità
 
-## Launcher — run_pipeline.py
+| Modulo | Ingresso | Responsabilità | Uscita |
+| --- | --- | --- | --- |
+| `run_pipeline.py` | Cartella JSON, ZIP esplicito o dati già elaborati | Blocco, firme, scelta delle fasi, recupero, apertura | Report personale e stato locale |
+| `history_schema.py` | File e chiavi | Campi condivisi, verifica dell’URI, SHA-256 e sostituzioni | Contratto comune alle altre fasi |
+| `prepare_history.py` | Record Spotify completi | Classificazione, confronti, deduplicazione, integrità | CSV, SQLite e diagnostica JSON |
+| `build_dashboard.py` | CSV o SQLite e fuso IANA | Validazione, ordinamento, dizionari, sessioni e pagina | HTML |
+| `analytics_assets/` | Dati incorporati | Calcoli nel browser, interazione ed esportazione | Viste e download locali |
 
-`run_pipeline.py` coordina le due fasi attraverso subprocess e lo stesso interprete Python con cui è stato avviato. Gli script di preparazione e generazione restano utilizzabili come comandi autonomi. Il launcher usa il CSV prioritario oppure SQLite tramite `build_dashboard.default_input()`. Il caricamento di Plotly avviene soltanto durante la generazione HTML.
+## Prima dell’importazione
 
-`fingerprints` calcola SHA-256 dei file e usa percorsi relativi alla radice quando disponibili. `read_state` e `write_state` gestiscono `reports/.pipeline_state.json` con sostituzione atomica. `older_than` riconosce risultati preesistenti al primo utilizzo dello stato. `pipeline_lock` coordina gli avvii contemporanei mediante i blocchi di file del sistema operativo.
+`read_history` esamina ricorsivamente i JSON o legge lo ZIP senza estrarlo. Lo ZIP va indicato esplicitamente. I nomi ammessi hanno prefisso `Streaming_History_Audio` o `Streaming_History_Video`, eventualmente seguito da un trattino basso e da un suffisso. Il contenuto deve essere una lista di oggetti. Timestamp senza fuso, durate non intere, metadati con tipo inatteso e URI musicali con identificativo vuoto interrompono la preparazione.
 
-`run_pipeline` acquisisce il blocco e richiama `update_dashboard`. Quest’ultima decide quali fasi eseguire. Dopo una preparazione riuscita salva la firma degli originali, in modo da poterla riutilizzare se la generazione HTML fallisce. Il report viene generato in un percorso temporaneo e sostituito dopo il successo. `main` gestisce argomenti, errori e apertura del percorso file tramite `webbrowser`.
+`content_type` verifica prima gli audiolibri, poi i podcast e infine i brani. I rimanenti sono classificati come sconosciuti. `full_key` confronta tutti i campi JSON, indipendentemente dall’ordine delle proprietà. Si conserva la prima copia, partendo da Audio. Le chiavi parziali e `interval_audit` servono a diagnosticare sovrapposizioni. Non comportano altre eliminazioni.
 
-`--force` richiede la rigenerazione con i dati disponibili. `--no-open` esegue i controlli e gli eventuali aggiornamenti. L’opzione `--timezone` viene passata al generatore. Il parametro posizionale consente una cartella di JSON o uno ZIP. I file locali di stato e blocco ricadono nelle esclusioni Git della cartella `reports/`.
+La preparazione con zero righe musicali positive si arresta prima della pubblicazione. `write_outputs` crea il CSV UTF-8 con BOM e separatore virgola, poi la tabella SQLite `streaming_history` con indici su timestamp, URI e artista. Il database deve superare `PRAGMA integrity_check`.
 
-## Percorsi predefiniti
+### Contratto dei sei campi
 
-| Percorso | Contenuto |
-|---|---|
-| `data/raw/` | JSON originali letti dal preparatore, anche nelle sottocartelle |
-| `data/processed/` | CSV, SQLite e report diagnostico prodotti dal preparatore |
-| `reports/` | Dashboard HTML generate |
-| `analytics_assets/` | Sorgenti HTML, CSS e JavaScript dell’interfaccia |
+| Campo | Tipo | Trattamento |
+| --- | --- | --- |
+| `ts` | Testo ISO 8601 con offset o Z | Fine dell’evento. Ordinamento sull’istante UTC. |
+| `ms_played` | Intero positivo | Conservato in millisecondi fino al calcolo di minuti e ore. |
+| `spotify_track_uri` | Testo | Prefisso `spotify:track:` con identificativo contenente almeno un carattere diverso da uno spazio. |
+| `master_metadata_track_name` | Testo o nullo | Titolo più recente associato all’URI. |
+| `master_metadata_album_artist_name` | Testo o nullo | Nome dell’artista usato per il raggruppamento. |
+| `master_metadata_album_album_name` | Testo o nullo | Titolo dell’album, associato al nome dell’artista. |
 
-I percorsi predefiniti partono dalla cartella degli script. Il parametro posizionale `input` di entrambi gli script e `--output` consentono di indicare percorsi diversi. Gli argomenti relativi vengono risolti dalla cartella del terminale. Le cartelle dei dati e dei report conservano un file `.gitkeep` versionato, mentre `.gitignore` esclude i contenuti locali.
+Il CSV legge le colonne per nome e rifiuta intestazioni duplicate e righe di lunghezza errata. SQLite viene aperto in sola lettura e usa `rowid`. A parità di timestamp l’ordinamento è stabile. Il CSV trasforma i nulli in campi vuoti. Per questo la diagnostica distingue nulli, stringhe vuote e soli spazi prima di esportare. Gli spazi non vengono rimossi dai nomi per evitare fusioni automatiche.
 
-## Contratto dei dati
+### Come verificare una generazione
 
-| Campo | Tipo | Significato |
-|---|---|---|
-| `ts` | testo ISO 8601 con offset o Z | Fine riproduzione |
-| `ms_played` | intero positivo | Millisecondi effettivi |
-| `spotify_track_uri` | testo con prefisso `spotify:track:` e identificativo non vuoto | Identità brano |
-| `master_metadata_track_name` | testo | Titolo |
-| `master_metadata_album_artist_name` | testo | Nome artista album |
-| `master_metadata_album_album_name` | testo | Titolo album |
+- In `report_verifica.json`, `sources` riassume numero di file, record e categorie per fonte. `positive_music_comparison` descrive le sovrapposizioni dopo il filtro.
+- `reconciled` verifica che la somma dei record musicali positivi meno le copie integrali eliminate coincida con `output.rows`. `identical_export_rows_extra_retained` conta le ripetizioni dei sei campi conservate.
+- `output` contiene estremi temporali, millisecondi totali e conteggi per campo. `blank_fields` somma stringhe vuote e di soli spazi, anche disponibili separatamente come `empty_strings` e `whitespace_only`. `missing_fields` conta i nulli e le chiavi assenti.
+- `files` conserva le impronte di CSV e SQLite prodotti. Lo stato in `reports/.pipeline_state.json` identifica anche la sorgente effettiva del report, il fuso, le versioni e l’impronta dell’HTML. Se modifichi il CSV dopo la preparazione, la diagnostica continua a descrivere quella preparazione.
 
-CSV con intestazione, delimitatore virgola, UTF-8 con o senza BOM, quoting standard. I sei nomi devono esistere esattamente; l'ordine è libero, le colonne aggiuntive sono ignorate. Non si accettano intestazioni duplicate, righe con colonne mancanti/extra rispetto all'intestazione, durate non intere o non positive, URI non musicali, timestamp senza offset. I metadati vuoti o NULL sono ammessi e sostituiti con etichette di indisponibilità nella rappresentazione della dashboard. SQLite usa la tabella `streaming_history` con rowid, connessione in sola lettura. Non si modificano i file di input. I file possono contenere righe identiche: l'EDA non decide se siano duplicati. Il codice di preparazione esegue tale scelta sui record completi, prima della proiezione sui sei campi.
+## Riuso, errori e recupero
 
-## 1. Preparazione — prepare_history.py
+`run_pipeline` acquisisce un blocco di sistema in `reports/.pipeline.lock`. Il file può restare su disco dopo il rilascio del blocco. `update_dashboard` confronta il contenuto dei file tramite SHA-256.
 
-Il codice è commentato in italiano. Le librerie sono della standard library: argparse per CLI, json per deserializzazione, csv e sqlite3 per output, zipfile per input, pathlib per percorsi, collections per conteggi/raggruppamenti, bisect per ricerca binaria, datetime per timestamp, tempfile per sostituzione del database.
+| Situazione | Comportamento |
+| --- | --- |
+| Originali nuovi, rimossi in parte, cambiati o stato assente con originali disponibili | Nuova preparazione e nuova pagina, anche se le date dei file sono più vecchie. |
+| Originali invariati, CSV modificato a mano | Il CSV ha priorità. Avviso sulla provenienza e ricostruzione dell’HTML se la firma è cambiata. |
+| Mancano i JSON | Riuso del CSV, altrimenti SQLite. Se resta solo l’HTML, apertura con avviso, salvo richiesta di rigenerazione forzata. |
+| Input esplicito inesistente o privo di file riconosciuti | Errore. |
+| Variazione di sorgente, asset, generatore, fuso, versione Python, Plotly o pacchetto tzdata | Rigenerazione dell’HTML quando esiste una sorgente. |
+| Tutto invariato | Controllo dell’impronta dell’HTML e apertura senza ricalcolo. |
 
-| Funzione | Input e comportamento | Risultato |
-|---|---|---|
-| `read_history(path)` | ZIP o directory; individua nomi Audio/Video, controlla JSON (lista di oggetti), timestamp e durata intera. Funzione interna `parse` valida un file. | Dizionario liste per fonte e conteggi dei file |
-| `content_type(r)` | Cerca metadati audiolibro prima di episodio; poi riconosce URI musicali. | `audiobook`, `podcast`, `music`, `unknown` |
-| `full_key(r)` | Serializza l'intero record con chiavi ordinate, senza alterare i valori. | Stringa confrontabile per deduplicazione esatta |
-| `export_key(r)` | Estrae i sei campi nella sequenza `FIELDS`. | Tupla destinata all'export |
-| `content_key(r)` | Estrae gli URI di brano, episodio, audiolibro, capitolo. | Tupla identificativa |
-| `event_key(r)` | Aggiunge timestamp originale a `content_key`. | Chiave evento per confronti |
-| `overlap(data, key)` | Usa Counter per fonte e minimo dei conteggi di ciascuna chiave comune. Conta anche occorrenze eccedenti dentro ogni fonte. | Conteggi di corrispondenze, chiavi comuni ed eccedenze |
-| `comparisons(data)` | Applica overlap a record intero, sei campi, contenuto+timestamp+durata, contenuto+timestamp, solo timestamp. | Diagnostica su cinque criteri |
-| `end_ms(r)` | Converte ISO con offset in millisecondi Unix arrotondati. | Intero per ordinamento/confronti |
-| `interval_audit(music)` | Stima [fine−durata, fine], confronta Audio/Video dello stesso URI. Raggruppa Audio per URI, ordina e usa ricerca binaria per restringere le coppie. | Numero di intersezioni positive e primi 20 esempi (non prova di duplicato) |
-| `write_outputs(rows,out)` | Scrive CSV UTF-8 BOM con intestazione e database nuovo, inserimenti parametrizzati in transazione, indici su ts/URI/artista, integrity_check. | Percorsi dei due output |
-| `main()` | Coordina lettura, classificazione, controlli, unione, deduplicazione, ordinamento e report JSON. | File e riepilogo terminale |
+I processi usano lo stesso interprete Python. La pipeline prepara una nuova generazione in cartelle temporanee, conserva gli elaborati di origine incerta in `precedenti_*` e sostituisce le destinazioni solo a generazione riuscita. `publish` salva le versioni correnti prima di ogni sostituzione e, se un’operazione fallisce, ripristina in ordine inverso quelle già sostituite. L’operazione è atomica sul singolo file. Uno spegnimento o una terminazione forzata durante più sostituzioni può impedire il ripristino automatico. In quel caso verifica i file e rilancia con `--force` usando gli originali.
 
-Il preparatore conserva solo musica con durata positiva. Confronta tutte le registrazioni e la musica positiva separatamente. Le intersezioni temporali stimate non causano cancellazioni: pause, ascolti offline e sincronizzazioni possono rendere impreciso l'inizio. Elimina solo copie integrali (prima Audio, poi Video; disattivabile con `--keep-exact-duplicates`), non record uguali nei sei campi. Gli indici SQLite non impongono unicità. CSV e database sono prodotti dalla stessa lista ordinata; il database è rigenerato in un file temporaneo per non lasciare vecchi dati nelle pagine libere. Il CSV viene scritto direttamente, il database sostituito dopo verifica: non è una transazione atomica fra i due file. In caso di interruzione, rigenerare entrambi.
+I due script invocati separatamente aggiornano solo i propri risultati. Il lanciatore coordina la generazione completa. Chiudi eventuali editor che bloccano database o CSV prima dell’aggiornamento.
 
-## 2. Generazione EDA — build_dashboard.py
+## Dal file pulito al browser
 
-| Funzione | Compito |
-|---|---|
-| `default_input()` | Cerca `data/processed/streaming_history_musicale.csv` a partire dalla directory dello script; se assente, restituisce il percorso SQLite. |
-| `read_rows(path)` | Generatore comune: controlla estensione e file, legge sei colonne CSV/SQLite, converte `ms_played` CSV a intero; restituisce riferimento diagnostico e valori. |
-| `load_data(path,timezone)` | Valida tutti gli eventi, converte timestamp a UTC, ordina stabilmente per istante reale, converte in fuso scelto, costruisce dizionari ed eventi compatti. Non elimina righe. |
-| `get_id` (interna a load_data) | Associa una chiave a un indice intero, aggiungendo l'etichetta soltanto alla prima comparsa. |
-| `script_json(data)` | Serializza JSON senza spazi superflui ed esegue escaping di caratteri sensibili per inserimento sicuro nel tag script. |
-| `javascript_files(assets)` | Legge `js/modules.json`, verifica percorsi e duplicati e restituisce i moduli nell’ordine dichiarato. Segnala i file mancanti. |
-| `build_report(data,output)` | Incorpora template, CSS, moduli JavaScript ordinati, Plotly e dati in un unico HTML autonomo. |
-| `main()` | Interpreta input, output, fuso; impedisce di scrivere sul file sorgente; segnala errori di input, stampa origine, conteggi, minuti e destinazione. |
+`load_data` assegna gli identificativi in ordine di prima occorrenza. I campi `first`, `last` e `zone` definiscono il calendario locale. `totalMs` conserva i millisecondi complessivi. `sessionCounts` registra i conteggi per tre soglie in minuti sull’intero archivio.
 
-Il payload contiene `first`, `last` (date locali), `zone`, `totalMs`, `artists` (nomi), `tracks` ([URI,titolo,artista]), `albums` ([titolo,artista]), `events` (righe [indice giorno, ora locale, ms, id brano, id artista, id album, id sessione stimata]). Indici a base zero; il giorno 0 è la prima data. Gli ID sono interni, non ID Spotify. Il generatore assegna un progressivo di sessione quando la pausa stimata tra due eventi supera i 30 minuti. La conversione non conserva nel report il timestamp preciso al secondo, ma il CSV/SQLite sì. A parità di timestamp si conserva l'ordine delle righe CSV o rowid. Vengono caricati gli eventi in memoria e ordinati: O(n log n) nel caso generale, memoria O(n) più dizionari. Le due fonti producono lo stesso payload se hanno gli stessi record e lo stesso ordine per timestamp uguali.
+| Elemento | Contenuto |
+| --- | --- |
+| `artists[id]` | Nome esatto |
+| `tracks[id]` | URI, ultimo titolo e ultimo artista associati al brano |
+| `albums[id]` | Titolo album e artista |
+| `events[i]` | Giorno da zero, ora locale, millisecondi, ID brano, ID artista, ID album, ID sessione a 30 minuti |
 
-`plotly` fornisce il bundle JavaScript locale e `tzdata` rende disponibili i fusi IANA anche su Windows. Python include sqlite3. `dashboard.html` definisce la struttura dell’interfaccia e `dashboard.css` ne definisce layout e stati. I moduli in `analytics_assets/js/` gestiscono calcoli e interazioni. Le modifiche ai sorgenti vengono incorporate nel report attraverso la rigenerazione.
+Il calcolo delle sessioni usa timestamp UTC e durate originali. Dal solo giorno e ora del report non è possibile assegnare nuovi ID a una soglia arbitraria. Per modificare la soglia aggiorna `load_data`, rigenera dai dati puliti e verifica `profileStats`, `sessionSummary`, note e test.
 
-## 3. JavaScript modulare
+`build_report` controlla che i quattro segnaposto nel modello HTML siano univoci e li sostituisce in un passaggio. `script_json` protegge i caratteri significativi nel blocco script. Un titolo simile a un segnaposto rimane un dato. Gli script dell’applicazione sono concatenati in ordine alfabetico in un unico ambito. Non servono compilazione JavaScript o server.
 
-### Organizzazione dei sorgenti
+### Mappa dei sorgenti del browser
 
-| File in `analytics_assets/js/` | Responsabilità |
-|---|---|
-| `modules.json` | Elenco ordinato dei file da assemblare |
-| `core.js` | Formattazione comune, calendario, indici e dizionari derivati dai dati |
-| `state.js` | Selezioni, impostazioni delle viste e nomi delle sezioni |
-| `analysis.js` | Aggregazioni, classifiche, diversità, sessioni e statistiche degli artisti |
-| `components.js` | Selettori, schede, tabelle, CSV e interazioni condivise |
-| `charts.js` | Configurazione di Plotly e costruzione di linee e barre |
-| `pages/overview.js` | Panoramica e distribuzione delle durate |
-| `pages/timeline.js` | Andamento nel tempo, medie mobili e confronti annuali |
-| `pages/habits.js` | Giorni della settimana e orari |
-| `pages/diversity.js` | Varietà, scoperte e somiglianza fra anni |
-| `pages/rankings.js` | Classifiche del periodo ed evoluzione delle Top 10 |
-| `pages/artists.js` | Confronto nel tempo, scheda artista e intensità/costanza |
-| `navigation.js` | Periodo generale, navigazione e collegamento fra controlli e viste |
-| `main.js` | Selezione iniziale e avvio della dashboard |
+| File in analytics_assets | Punti di intervento |
+| --- | --- |
+| `dashboard.html` | Struttura, periodo, navigazione e segnaposto. |
+| `dashboard.css` | Colori, griglie, controlli, tabelle e regole per larghezza. |
+| `00_data.js` | Calendario, indici, vettori, `analyse`, `entityPeriods`, classifiche, diversità e statistiche degli artisti. |
+| `10_ui.js` | Componenti, assi e formati, scorrimento delle righe, registro delle tabelle, CSV e PNG. |
+| `20_overview.js` | Panoramica, durate, serie e medie mobili simultanee con `moving`. |
+| `25_habits.js` | Mappa, orari, `streaks` e `sessionSummary`. |
+| `30_diversity.js` | Varietà, riascolti, `topPeriods`, quota Top 10 e somiglianza tra anni. |
+| `40_rankings.js` | Classifiche del periodo, barre, quote e immagini esportabili. |
+| `50_patterns.js` | Grafico di intensità e costanza settimanale con minuti e giorni di ascolto in tabella. |
+| `60_artists.js` | Profilo, distribuzioni, compresenze e confronto automatico o manuale. |
+| `90_navigation.js` | Registro `sections`, filtri, tastiera, ritorno e ridimensionamento. |
 
-Il generatore concatena questi moduli JavaScript classici in un unico script. Funzioni e stato condividono l’ambito dello script assemblato. L’ordine del manifest inizializza prima dati, stato e componenti, quindi esegue `main.js`. I test JavaScript leggono lo stesso manifest. Il launcher include nelle firme il manifest e ogni modulo dichiarato, così rileva modifiche di contenuto e ordine.
+### Stato e prestazioni
 
-### Stato, indici, aggregazione
+`lowerBoundDay` delimita gli eventi con ricerca binaria. `analyse(lo, hi)` conserva l’ultimo periodo e calcola vettori `[R, R30, millisecondi]` per giorni, ore, anni ed entità. La funzione `over30` verifica che la durata superi 30.000 ms sia in `add` sia nella selezione degli artisti. `entityPeriods` riusa le mappe annuali e memorizza le aggregazioni richieste per entità e frequenza. Ordinamento delle durate, sequenze di sessioni e quadranti sono calcolati quando servono. La graduatoria degli artisti dipende da periodo e indicatore.
 
-Il calendario usa date già localizzate in Python. `dayIndex`, `dateOf`, `iso` convertono tra indice e data utilizzando UTC per la sola aritmetica di calendario (evita giorni da 23/25 ore). `calendar` contiene data, anno, mese, giorno della settimana e lunedì. `firstTrack`, `firstArtist`, `firstAlbum` e `firstTrackEvent` registrano prime comparse globali; `artistRows` raggruppa gli eventi per artista; `allArtistOrder` ordina per minuti complessivi, `artistAlpha` per nome. `state` conserva filtri, scheda attiva e selezioni. Le proprietà usano nomi espliciti, tra cui `timelineMetric`, `timelineAggregation`, `habitsScale`, `rankingEntity`, `diversityMetric`, `selectedArtists` e `artistAggregation`. Le impostazioni non vengono salvate tra aperture.
+`render` ricostruisce la vista corrente. `mount` libera i grafici precedenti. Le tabelle nei dettagli chiusi e i relativi grafici vengono disegnati all’apertura. Le righe complete restano nel registro `datasets` per l’esportazione. Le tabelle con più di 5.000 righe mostrano le prime 1.000 e aggiungono blocchi di 500 durante lo scorrimento. Il confronto può aggiornare i soli risultati. Il ritorno usa una copia temporanea dei controlli, dei dettagli aperti, delle righe caricate e della posizione di scorrimento. Nessun nome viene scritto nell’URL.
 
-| Funzione | Compito |
-|---|---|
-| `vec`, `add`, `addVec` | Crea [R,R30,ms]; aggiunge evento oppure aggregato. |
-| `value`, `labelValue`, `metricLabel`, `displayVec` | Estrae metrica (minuti = ms/60000), formatta valori/nomi, crea riga per i tre indicatori. |
-| `getLabel` | Ricava nome artista, album+artista, titolo+artista; aggiunge ID se etichette brano coincidono. |
-| `addMap` | Crea o aggiorna aggregato di un'entità in una Map. |
-| `bucket`, `buckets` | Determina chiave giorno/settimana/mese/trimestre/anno; preinizializza tutte le chiavi e conteggia giorni coperti. |
-| `aggregateDays` | Somma vettori giornalieri per chiave temporale. |
-| `boundYear`, `fullYear`, `periodName` | Interseca anno con selezione; controlla copertura intera; costruisce etichetta. |
-| `lowerBoundDay` | Ricerca binaria della prima riga con giorno ≥ limite, su eventi ordinati. |
-| `analyse` | Una scansione degli eventi selezionati produce totale, vettori giornalieri, heatmap, Map per entità e anno, durate e ripetizioni. Cache dell'ultimo periodo per riutilizzo tra schede. |
-
-### Funzioni statistiche e sezioni
-
-| Funzione | Compito |
-|---|---|
-| `quantile` | Interpolazione lineare su array ordinato, null se vuoto. |
-| `duration` | Converte secondi in minuti e secondi visualizzati. |
-| `renderOverview` | KPI, quantili, deviazione standard di popolazione, fasce, istogramma a intervalli di 15 secondi e primi cinque artisti per minuti. |
-| `renderTimeline` | Totali e medie giornaliere per intervallo, medie mobili, stagionalità, YoY e sequenze di giorni attivi. |
-| `renderHabits` | Heatmap e aggregati orari/settimanali. Trend mensile in renderTimeline; distribuzione durate in renderOverview. |
-| `ranking` | Ordina valori esatti positivi, risolve parità, limita a N. |
-| `renderRankings` | Controlli per entità, metrica e N; grafico e tabella. |
-| `diversity` | Calcola varietà, novità, ripetizioni, Shannon, exp(H), Gini e quota Top 10. |
-| `jaccard` | Scorre le chiavi dell'insieme minore e divide l'intersezione per l'unione. |
-| `entityPeriods` | Riusa le mappe annuali o costruisce su richiesta quelle mensili per la categoria scelta. Conserva periodi vuoti ed estremi parziali. |
-| `periodDiversityCharts`, `discoveryBreakdown` | Conteggi distinti e ripartizione delle novità, incluse le prime comparse dell’artista dei brani nuovi. |
-| `artistPatterns`, `renderArtistPatterns` | Riusa giorni e totali del periodo, conta i mesi con almeno due giorni distinti per artista e mostra il diagramma a dispersione. |
-| `profileStats`, `renderArtistProfile` | Scheda individuale, ripartizioni e conteggio degli altri artisti una volta per sessione condivisa nel periodo. |
-| `renderDiversity` | Distribuzione delle riproduzioni per brano, indicatori di diversità per periodo e anno, varietà a barre, scoperte in conteggi o percentuali sui totali distinti, grafici e matrice Jaccard. |
-| `renderArtists` | Usa il periodo comune e offre indicatore, aggregazione e selezione degli artisti. |
-| `artistList`, `artistChips` | Ricerca, visualizza selezioni e gestisce limite 30 artisti. |
-| `validateRange` | Controlla gli estremi inclusivi del periodo generale. |
-| `renderArtistResults` | Ricerca binaria e scansione separata degli eventi di ogni artista, costruzione di serie complete e CSV. |
-| `renderRankingEvolution` | Top 10 per anno o mese, posizioni, volumi e quote sul totale, tabella e CSV. |
-
-### Interfaccia e sicurezza dell'export
-
-`render` aggiorna il titolo. `kpis` e `card` collocano le note accanto ai dati. Le due viste di Classifiche usano `renderRankings` e `renderRankingEvolution`, con entità e metrica condivise. `artistLeaders` calcola i pesi tra le due date incluse, conservandoli in cache finché restano invariate date e metrica. Il filtro del periodo resta visibile in tutte le schede. Graduatoria, serie e CSV degli artisti usano gli stessi estremi di calendario. La navigazione aggiorna aria-selected, aria-labelledby e tabindex e gestisce frecce, Home ed End. I pesi complessivi degli artisti sono precalcolati una sola volta in `artistMs` prima dell’ordinamento iniziale.
-
-
-| Funzione | Compito |
-|---|---|
-| `$`, `fmt`, `f1`, `f2`, `pct`, `esc` | Accesso DOM, formattazione italiana, gestione null, escaping HTML. |
-| `select`, `control`, `rankingSwitch`, `card`, `plotBox`, `kpis` | Generano elementi HTML riutilizzabili. |
-| `table` | Genera intestazioni, celle e pulsante CSV con escaping dei contenuti. La tabella è sempre visibile salvo quando il chiamante fornisce un titolo `summary` per aprirla sotto un grafico. |
-| `metricHoverFormat` | Formato numerico dei tooltip, con conteggi interi e valori decimali per minuti e medie. |
-| `safeCsv`, `downloadCsv` | Quoting, protezione di base dalle formule per stringhe che iniziano con =,+,-,@, BOM e delimitatore ;, scaricamento Blob locale. Le tabelle riportano valori visualizzati, non esatti. |
-| `renderPlot`, `line`, `bar` | Configura Plotly, crea tracce e layout, consente zoom, legenda, PNG. |
-| `mount` | Rimuove grafici precedenti con Plotly.purge e sostituisce pannello. |
-| `bind` | Aggiorna una proprietà dello stato e richiama render al cambio di controllo. |
-| `render` | Aggiorna navigazione e stato periodo, chiama sezione corrente o mostra errore. |
-| `presetDates` | Imposta date da preset anno/mese/intero; segnala mesi fuori copertura. |
-
-I moduli HTML di Top N e del periodo usano un unico handler submit per pulsante e tasto Invio. I controlli impediscono di applicare un Top N non intero o fuori limite e periodi con date invalide o invertite. `syncPeriodApply` abilita Applica quando le date personalizzate differiscono dall’intervallo applicato. Gli handler finali gestiscono schede, date, Applica/Tutto lo storico e avvio. Il report usa risorse incorporate e non richiede Internet. I limiti dei grafici (100 barre, 30 artisti) riducono la complessità visiva; non campionano i dati. La memoria dipende dal numero di eventi, entità, giorni e grafici; gli export molto più grandi possono richiedere più RAM. Le funzioni statistiche sono in JS per aggiornare in tempo reale senza rigenerare l'HTML.
-
-## 4. Errori e manutenzione
-
-- File inesistente: controllare percorso e virgolette nel terminale. Se usi l'argomento esplicito, non c'è fallback.
-- Colonne mancanti: usare CSV del preparatore senza rinominare i campi. CSV con separatore `;` non è il formato di input previsto.
-- Durata non positiva, URI invalido o timestamp malformato: correggere o rigenerare l'input; non vengono scartati silenziosamente.
-- Fuso sconosciuto: installare tzdata e usare nome IANA valido, es. Europe/Rome.
-- Modulo Plotly non trovato: installare requirements nello stesso interprete Python utilizzato per eseguire il codice.
-- File bloccati su Windows: chiudere editor e viewer che mantengono lock, ripetere comando.
-- Periodo senza eventi: conteggi zero e indici con denominatore zero non definiti.
-- Periodi vuoti fuori dalla copertura: scegliere date entro gli estremi osservati.
-
-Per aggiungere un'analisi: definire prima unità, metrica e denominatore; aggiungere aggregato in `analyse` o calcolo dedicato, funzione di sezione, controlli e note metodologiche. Per modificare layout, intervenire su template/CSS. Per aggiungere colonne al dataset, aggiornare il contratto FIELDS e valutare impatto privacy. Eseguire i test di parità e rigenerare il report dopo le modifiche.
+Per una nuova vista definisci prima la misura e l’ambito del filtro. Aggiungi la funzione nel modulo dedicato, registrala in `sections` e verifica almeno zero eventi, un solo punto, estremi parziali, cambio di larghezza, CSV e ritorno da tastiera. Vedi [Verifiche](VERIFICHE.md).

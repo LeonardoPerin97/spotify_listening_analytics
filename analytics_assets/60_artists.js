@@ -1,0 +1,507 @@
+function artistList() {
+  const top = state.artistListScope === 'top',
+    leaders = artistLeaders(),
+    pool = top ? leaders.ids.slice(0, 20) : artistAlpha;
+  const q = normalizeSearch(state.artistSearchQuery.trim()),
+    matches = pool.filter((i) => !q || normalizeSearch(DATA.artists[i]).includes(q)),
+    ids = matches.slice(0, 200);
+  $('artistList').innerHTML =
+    ids
+      .map(
+        (i) =>
+          `<label><input type="checkbox" value="${i}" ${state.selectedArtists.has(i) ? 'checked' : ''}><span>${esc(DATA.artists[i])}</span>${top ? `<small>${fmt(state.artistMetric === 2 ? leaders.weights[i] / 60000 : leaders.weights[i])} ${state.artistMetric === 2 ? 'min' : 'ripr.'}</small>` : ''}</label>`,
+      )
+      .join('') || '<p class="empty">Nessun artista trovato.</p>';
+  $('listNote').textContent =
+    matches.length > 200
+      ? 'Primi 200 risultati. Scrivi un nome per restringere la ricerca.'
+      : top
+        ? 'Primi 20 per ' +
+          metrics[state.artistMetric].toLocaleLowerCase('it') +
+          ' nel periodo del confronto.'
+        : 'Tutti gli artisti dello storico, in ordine alfabetico.';
+  $('defaultArtists').disabled = !leaders.ids.length;
+  $('artistList').onchange = (e) => {
+    if (e.target.type !== 'checkbox') return;
+    const id = Number(e.target.value);
+    if (e.target.checked && state.selectedArtists.size >= 30) {
+      e.target.checked = false;
+      $('artistError').textContent = 'Puoi confrontare fino a 30 artisti.';
+      return;
+    }
+    if (e.target.checked) state.selectedArtists.add(id);
+    else state.selectedArtists.delete(id);
+    artistSelectionChanged(false);
+  };
+}
+function artistChips() {
+  $('artistCount').textContent = 'Selezionati · ' + state.selectedArtists.size;
+  $('artistChips').innerHTML = [...state.selectedArtists]
+    .map(
+      (i) =>
+        `<button data-artist="${i}" aria-label="Rimuovi ${esc(DATA.artists[i])}">${esc(DATA.artists[i])} ×</button>`,
+    )
+    .join('');
+  $('artistChips').onclick = (e) => {
+    const b = e.target.closest('[data-artist]');
+    if (b) {
+      state.selectedArtists.delete(Number(b.dataset.artist));
+      artistSelectionChanged();
+    }
+  };
+  $('clearArtists').disabled = !state.selectedArtists.size;
+}
+function artistSelectionChanged(rebuild = true, manual = true) {
+  state.manualArtists = manual;
+  if (rebuild) artistList();
+  artistChips();
+  $('artistError').textContent = '';
+  renderArtistResults();
+}
+function artistViewSwitch() {
+  const options = [
+    ['profile', 'Scheda artista'],
+    ['comparison', 'Andamento nel tempo'],
+    ['patterns', 'Intensità e costanza'],
+  ];
+  return (
+    '<div class="switch" role="group" aria-label="Vista artisti">' +
+    options
+      .map(
+        ([key, title]) =>
+          `<button data-artist-view="${key}" aria-pressed="${state.artistView === key}">${title}</button>`,
+      )
+      .join('') +
+    '</div>'
+  );
+}
+function profileDistribution(map, entity, metric, total) {
+  const items = ranking(map, entity, metric, map.size);
+  const noun = entity === 1 ? 'brani' : 'album';
+  const displayName = (id) => (entity === 1 ? DATA.tracks[id][1] : DATA.albums[id][0]);
+  const rows = items.map(([id, v]) => [
+    displayName(id),
+    ...displayVec(v),
+    pct(v[metric] / total[metric]),
+    ...(entity === 1 ? [DATA.tracks[id][0]] : []),
+  ]);
+  const top = items.slice(0, 5).map(([id, v]) => [displayName(id), v[metric]]);
+  if (items.length > 5) top.push(['Altri ' + noun, total[metric] - top.reduce((sum, [, n]) => sum + n, 0)]);
+  const bars = top
+    .map(
+      ([name, n]) =>
+        `<li><div class="leader-row"><span class="leader-name">${esc(name)}</span><span class="leader-minutes">${labelValue(metric === 2 ? n / 60000 : n, metric)} ${unitFor(metric)} · ${pct(n / total[metric])}</span></div><div class="leader-track" aria-hidden="true"><i style="width:${(100 * n) / total[metric]}%"></i></div></li>`,
+    )
+    .join('');
+  return card(
+    entity === 1 ? 'Brani più ascoltati' : 'Album più ascoltati',
+    (bars
+      ? '<ul class="leaders shares">' + bars + '</ul>'
+      : '<p class="empty">Nessun ascolto per questo indicatore.</p>') +
+      table(
+        'artista_' + noun,
+        [entity === 1 ? 'Brano' : 'Album', ...metrics, 'Quota', ...(entity === 1 ? ['URI brano'] : [])],
+        rows,
+        {
+          wrap: [0],
+          summary: 'Mostra dati',
+          title: DATA.artists[state.profileArtist] + ' · ' + noun + ' · ' + metrics[metric],
+        },
+      ),
+  );
+}
+function setupProfileSearch(id) {
+  const input = $('profileQuery'),
+    list = $('profileSuggestions'),
+    feedback = $('profileError');
+  function suggest() {
+    const query = normalizeSearch(input.value.trim());
+    const matches = query
+      ? artistAlpha.filter((i) => normalizeSearch(DATA.artists[i]).includes(query))
+      : allArtistOrder;
+    list.innerHTML = matches
+      .slice(0, 60)
+      .map((i) => '<option value="' + esc(DATA.artists[i]) + '"></option>')
+      .join('');
+    feedback.textContent = '';
+  }
+  input.oninput = suggest;
+  input.onfocus = () => {
+    input.select();
+    suggest();
+  };
+  $('profileForm').onsubmit = (event) => {
+    event.preventDefault();
+    const text = input.value.trim(),
+      query = normalizeSearch(text);
+    const exact = DATA.artists.indexOf(text);
+    const sameName =
+      exact >= 0 ? [exact] : artistAlpha.filter((i) => normalizeSearch(DATA.artists[i]) === query);
+    const matches = sameName.length
+      ? sameName
+      : artistAlpha.filter((i) => normalizeSearch(DATA.artists[i]).includes(query));
+    if (!text || matches.length !== 1) {
+      feedback.textContent = matches.length
+        ? 'Scegli un nome completo dai suggerimenti.'
+        : 'Nessun artista con questo nome nello storico.';
+      return;
+    }
+    if (matches[0] !== id) {
+      state.profileArtist = matches[0];
+      render();
+      $('profileQuery').focus({ preventScroll: true });
+    } else {
+      input.value = DATA.artists[id];
+      feedback.textContent = '';
+    }
+  };
+}
+function renderArtistProfile(a) {
+  const id = state.profileArtist,
+    name = DATA.artists[id],
+    p = profileStats(a, id),
+    whole = a.lo === 0 && a.hi === lastIndex;
+  const full = whole ? p : profileStats({ lo: 0, hi: lastIndex }, id);
+  const rank = allArtistOrder.indexOf(id) + 1,
+    now = ranking(a.maps[0], 0, 2, a.maps[0].size).findIndex(([other]) => other === id) + 1;
+  const time = (ms) =>
+    ms > 0 && ms < 3600000
+      ? ms < 60000
+        ? f1(ms / 1000) + ' s'
+        : f1(ms / 60000) + ' min'
+      : f1(ms / 3600000) + ' h';
+  const pos = (n) => (n ? '#' + fmt(n) : '—');
+  const stats = kpis([
+    ['Tempo di ascolto', time(p.total[2]), p.total[2] >= 3600000 ? f1(p.total[2] / 60000) + ' min' : null],
+    ['Riproduzioni', fmt(p.total[0]), fmt(p.total[1]) + ' > 30 s'],
+    ['Giorni attivi', fmt(p.days.size)],
+    ['Brani distinti', fmt(p.tracks.size), null, 1],
+    ['Album distinti', fmt(p.albums.size), null, 2],
+    ['Posizione', pos(now), 'per minuti nel periodo'],
+  ]);
+  const date = (i) => (i == null ? '—' : humanDate.format(dateOf(i)));
+  const fields = (s, r, lo, hi) => [
+    date(s.firstDay),
+    date(s.lastDay),
+    s.peak ? periodText(s.peak[0]) + ' · ' + time(s.peak[1]) : '—',
+    pos(r),
+    fmt(s.months.size) + ' / ' + fmt(buckets(lo, hi, 'month').size),
+    fmt(s.tracks.size),
+    fmt(s.albums.size),
+  ];
+  const per = fields(p, now, a.lo, a.hi),
+    hist = fields(full, rank, 0, lastIndex);
+  const details = table(
+    'profilo',
+    ['Indicatore', ...(whole ? [] : ['Periodo']), 'Storico'],
+    [
+      'Primo ascolto',
+      'Ultimo ascolto',
+      'Mese di picco',
+      'Posizione',
+      'Mesi attivi',
+      'Brani distinti',
+      'Album distinti',
+    ]
+      .map((l, i) => [l, ...(whole ? [] : [per[i]]), hist[i]])
+      .filter((_, i) => !whole || ![3, 5, 6].includes(i)),
+    { wrap: [0, 1, 2], title: 'Profilo · ' + name },
+  );
+  const g = state.profileAggregation,
+    groups = buckets(a.lo, a.hi, g);
+  const history = artistRows[id],
+    end = lowerBoundDay(history, a.hi + 1);
+  for (let i = lowerBoundDay(history, a.lo); i < end; i++)
+    add(groups.get(bucket(history[i][0], g)).v, history[i][2]);
+  const timeCard = card(
+    'Tempo di ascolto',
+    controls(choose('profileAggregation', 'Raggruppa per', grainOptions, g)) +
+      plotBox('profileTime') +
+      dataTable(
+        'ore_artista',
+        ['Periodo', 'Copertura', 'Giorni', 'Ore', 'Minuti'],
+        [...groups].map(([k, p]) => [k, coverage(p, g), p.days, f2(p.v[2] / 3600000), f2(p.v[2] / 60000)]),
+        name + ' · tempo di ascolto',
+      ),
+    false,
+    'Ore nel periodo selezionato. Il tratteggio indica una copertura parziale.',
+  );
+  const peers = p.peers.map(([id, n]) => [DATA.artists[id], fmt(n), pct(n / p.sessions.size)]);
+  const companion = card(
+    'Artisti nelle stesse sessioni',
+    peers.length
+      ? '<ol class="leaders">' +
+          peers
+            .slice(0, 5)
+            .map(
+              ([v, n, q], i) =>
+                `<li><div class="leader-row"><span class="leader-name">${artistLink(p.peers[i][0])}</span><span class="leader-minutes">${n} · ${q}</span></div></li>`,
+            )
+            .join('') +
+          '</ol>' +
+          dataTable(
+            'artisti_stesse_sessioni',
+            ['Artista', 'Sessioni comuni', 'Quota'],
+            peers,
+            'Sessioni · ' + name,
+            { artists: p.peers.map((r) => r[0]), wrap: [0] },
+          )
+      : '<p>Nessun altro artista nelle sessioni del periodo.</p>',
+    false,
+    'Sessioni in comune su ' + fmt(p.sessions.size) + ' con ' + name + ' nel periodo.',
+  );
+  const search = `<form id="profileForm" class="controls"><label>Cerca artista<input id="profileQuery" type="search" list="profileSuggestions" autocomplete="off" value="${esc(name)}" required></label><datalist id="profileSuggestions"></datalist><button type="submit" class="primary">Apri scheda</button><span id="profileError" class="error" role="status"></span></form>`;
+  mount(
+    backControl() +
+      artistViewSwitch() +
+      search +
+      '<h3 class="profile-heading" tabindex="-1">' +
+      esc(name) +
+      '</h3><div class="headline overview-summary">' +
+      stats +
+      '</div>' +
+      (p.total[0]
+        ? '<div class="grid profile-grid">' +
+          timeCard +
+          companion +
+          '</div><section class="profile-distribution" aria-label="Brani e album più ascoltati">' +
+          controls(choose('profileMetric', 'Distribuzione per', metricOptions, state.profileMetric)) +
+          '<div class="grid">' +
+          profileDistribution(p.tracks, 1, state.profileMetric, p.total) +
+          profileDistribution(p.albums, 2, state.profileMetric, p.total) +
+          '</div></section>'
+        : empty('Nessuna riproduzione di questo artista nel periodo.')) +
+      card(whole ? 'Intero storico' : 'Periodo e intero storico', details, true),
+  );
+  setupProfileSearch(id);
+  if (!p.total[0]) return;
+  bind('profileMetric', 'profileMetric', Number);
+  bind('profileAggregation', 'profileAggregation');
+  const r = [...groups.values()];
+  renderPlot(
+    'profileTime',
+    [
+      {
+        ...bar(
+          [...groups.keys()].map(periodText),
+          r.map((p) => p.v[2] / 3600000),
+          'Ore',
+        ),
+        marker: { color: colors[0], pattern: { shape: r.map((p) => (partial(p, g) ? '/' : '')) } },
+        customdata: r.map((p) => [compactPeriodName(p.lo, p.hi), f2(value(p.v, 2)), p.days]),
+        hovertemplate:
+          '%{customdata[0]} · %{customdata[2]} gg<br>%{y:,.2f} h · %{customdata[1]} min<extra></extra>',
+      },
+    ],
+    {
+      height: 270,
+      xaxis: { rangeslider: { visible: r.length > 25 } },
+      yaxis: { title: 'Ore', rangemode: 'tozero' },
+    },
+  );
+}
+function seedArtists() {
+  if (!state.manualArtists) state.selectedArtists = new Set(artistLeaders().ids.slice(0, 3));
+}
+function renderArtists() {
+  seedArtists();
+  mount(
+    artistViewSwitch() +
+      `<div class="card selector">
+  <div class="controls">${choose('artistMetric', 'Indicatore', metricOptions, state.artistMetric)}${choose('artistAggregation', 'Raggruppa per', grainOptions, state.artistAggregation)}</div>
+  <div class="artistbox"><div><div class="switch" role="group" aria-label="Elenco artisti"><button data-scope="top">Più ascoltati nel periodo</button><button data-scope="all">Tutti</button></div>
+  <input id="artistSearch" type="search" aria-label="Cerca artista" placeholder="Cerca un artista…" value="${esc(state.artistSearchQuery)}"><div class="artistlist" id="artistList"></div><p id="listNote" class="small"></p></div>
+  <div class="selected"><strong id="artistCount"></strong><div id="artistChips" class="chips"></div><div class="controls"><button id="defaultArtists">Seleziona i primi 3</button><button id="clearArtists">Svuota</button></div></div></div><div id="artistError" class="error" role="alert"></div></div><div id="artistResults"></div>`,
+  );
+  const sync = () =>
+    document
+      .querySelectorAll('[data-scope]')
+      .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.scope === state.artistListScope)));
+  document.querySelectorAll('[data-scope]').forEach(
+    (b) =>
+      (b.onclick = () => {
+        state.artistListScope = b.dataset.scope;
+        sync();
+        artistList();
+      }),
+  );
+  sync();
+  artistList();
+  artistChips();
+  $('artistSearch').oninput = (e) => {
+    state.artistSearchQuery = e.target.value;
+    artistList();
+  };
+  $('clearArtists').onclick = () => {
+    state.selectedArtists.clear();
+    artistSelectionChanged();
+  };
+  $('defaultArtists').onclick = () => {
+    state.manualArtists = false;
+    seedArtists();
+    artistSelectionChanged(true, false);
+  };
+  $('artistMetric').onchange = (e) => {
+    state.artistMetric = Number(e.target.value);
+    seedArtists();
+    artistSelectionChanged(true, state.manualArtists);
+  };
+  $('artistAggregation').onchange = (e) => {
+    state.artistAggregation = e.target.value;
+    renderArtistResults();
+  };
+  renderArtistResults();
+}
+const artistColors = new Map();
+// Misura i nomi con lo stesso carattere della legenda. I dati e le esportazioni tabellari restano intatti.
+function artistLegend(traces, ids, plotWidth) {
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.font = '12px ' + getComputedStyle(document.documentElement).fontFamily;
+  const available = Math.max(100, plotWidth - 80);
+  const maxText = available - 60;
+  let widest = 0,
+    rowHeight = 0;
+  ids.forEach((id, i) => {
+    const name = DATA.artists[id];
+    const lines = [];
+    let line = '';
+    for (const char of name) {
+      if (line && ctx.measureText(line + char).width > maxText) {
+        const space = line.lastIndexOf(' ');
+        const cut = space > 0 ? space + 1 : line.length;
+        lines.push(line.slice(0, cut).trimEnd());
+        line = line.slice(cut);
+      }
+      line += char;
+    }
+    lines.push(line);
+    traces[i].name = lines.map(esc).join('<br>');
+    const width = Math.max(...lines.map((text) => ctx.measureText(text).width)) + 55;
+    widest = Math.max(widest, width);
+    rowHeight = Math.max(rowHeight, 20 * lines.length);
+  });
+  const perRow = Math.max(1, Math.floor(available / widest));
+  return Math.ceil(ids.length / perRow) * rowHeight;
+}
+
+// Una legenda esportata non può scorrere. Ricalcola le righe alla larghezza del PNG.
+function artistTrendForExport(plot) {
+  const width = 1200;
+  const data = plot.data.map((trace) => ({ ...trace }));
+  const legendHeight = artistLegend(data, [...state.selectedArtists], width);
+  const height = 460 + legendHeight;
+  const layout = {
+    ...plot.layout,
+    width,
+    height,
+    autosize: false,
+    legend: { ...plot.layout.legend, maxheight: 0.7 },
+  };
+  return Plotly.toImage({ data, layout }, { format: 'png', width, height, scale: 2 });
+}
+
+function renderArtistResults() {
+  syncDetails();
+  const { lo, hi, artistMetric: m, artistAggregation: g } = state,
+    ids = [...state.selectedArtists];
+  const node = $('artistResults');
+  for (const el of node.querySelectorAll('.js-plotly-plot')) Plotly.purge(el);
+  $('artistCount').textContent = state.manualArtists
+    ? 'Selezione manuale · ' + ids.length
+    : 'Selezionati · ' + ids.length + ' · Primi del periodo in automatico';
+  if (ids.length < 2 || !ids.some((id) => String(id) === state.highlight)) state.highlight = '';
+  if (!ids.length) {
+    node.innerHTML = empty(
+      state.manualArtists
+        ? 'Nessun artista selezionato. Scegli i nomi dall’elenco.'
+        : 'Nessun artista con ascolti per questo indicatore.',
+    );
+    return;
+  }
+  const totals = [],
+    series = [];
+  const emphasized = (id) => state.highlight !== '' && String(id) === state.highlight;
+  const opacity = (id) => (state.highlight === '' || emphasized(id) ? 1 : 0.18);
+  const width = (id) => (emphasized(id) ? 3.4 : 2);
+  const traces = ids.map((id) => {
+    if (!artistColors.has(id)) artistColors.set(id, artistColors.size);
+    const c = artistColors.get(id),
+      groups = buckets(lo, hi, g),
+      total = vec(),
+      rows = artistRows[id],
+      stop = lowerBoundDay(rows, hi + 1);
+    for (let i = lowerBoundDay(rows, lo); i < stop; i++) {
+      const r = rows[i];
+      add(groups.get(bucket(r[0], g)).v, r[2]);
+      add(total, r[2]);
+    }
+    totals.push([DATA.artists[id], ...displayVec(total)]);
+    for (const [k, v] of groups) series.push([DATA.artists[id], k, coverage(v, g), ...displayVec(v.v)]);
+    return {
+      ...line(
+        [...groups.keys()].map(periodText),
+        [...groups.values()].map((v) => value(v.v, m)),
+        esc(DATA.artists[id]),
+        colors[c % 10],
+      ),
+      opacity: opacity(id),
+      marker: { symbol: 'circle', size: emphasized(id) ? 9 : 6 },
+      mode: groups.size < 60 ? 'lines+markers' : 'lines',
+      line: {
+        color: colors[c % 10],
+        width: width(id),
+        dash: ['solid', 'dash', 'dot'][Math.floor(c / 10) % 3],
+      },
+      customdata: [...groups.values()].map((p) => compactPeriodName(p.lo, p.hi)),
+      hovertemplate: '%{customdata}<br>%{y:' + metricHoverFormat(m) + '}<extra>%{fullData.name}</extra>',
+    };
+  });
+  node.innerHTML =
+    card(
+      'Andamento nel tempo · ' + metrics[m].toLowerCase(),
+      (ids.length > 1
+        ? controls(
+            choose(
+              'highlightArtist',
+              'Evidenzia',
+              [['', 'Tutti'], ...ids.map((id) => [id, DATA.artists[id]])],
+              state.highlight,
+            ),
+          )
+        : '') +
+        plotBox('artistTrend') +
+        dataTable('serie_artisti', ['Artista', 'Periodo', 'Copertura', ...metrics], series, metrics[m], {
+          wrap: [0],
+        }),
+      true,
+      'Totali per artista e intervallo',
+    ) +
+    card(
+      'Riepilogo del periodo',
+      table('artisti_selezionati', ['Artista', ...metrics], totals, { artists: ids, wrap: [0] }),
+      true,
+    );
+  node.querySelectorAll('[data-table]').forEach(fillTable);
+  const plotWidth = $('artistTrend').clientWidth;
+  const narrow = plotWidth < 500;
+  const slider = traces[0].x.length > 25;
+  const legendLimit = 150;
+  const legendHeight = Math.min(legendLimit, artistLegend(traces, ids, plotWidth));
+  renderPlot('artistTrend', traces, {
+    height: 390 + legendHeight,
+    hovermode: 'x unified',
+    showlegend: true,
+    legend: { maxheight: legendLimit },
+    xaxis: { nticks: narrow ? 4 : 12, rangeslider: { visible: slider, thickness: 0.12 } },
+    yaxis: { title: metrics[m] },
+  });
+  if ($('highlightArtist'))
+    $('highlightArtist').onchange = (event) => {
+      state.highlight = event.target.value;
+      Plotly.restyle($('artistTrend'), {
+        opacity: ids.map(opacity),
+        'line.width': ids.map(width),
+        'marker.size': ids.map((id) => (emphasized(id) ? 9 : 6)),
+      });
+    };
+}

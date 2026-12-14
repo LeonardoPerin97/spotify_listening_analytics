@@ -24,10 +24,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent
-FIELDS = (
-    'ts', 'ms_played', 'spotify_track_uri', 'master_metadata_track_name',
-    'master_metadata_album_artist_name', 'master_metadata_album_album_name',
-)
+from history_schema import FIELDS, valid_track
+import re
+import tempfile
 
 
 def default_input():
@@ -91,7 +90,7 @@ def load_data(path, timezone):
     zone = ZoneInfo(timezone)
     parsed = []
     for loc, (ts, ms, uri, title, artist, album) in read_rows(path):
-        if type(ms) is not int or ms <= 0 or not isinstance(uri, str) or not uri.startswith('spotify:track:') or not uri[len('spotify:track:'):].strip():
+        if type(ms) is not int or ms <= 0 or not valid_track(uri):
             raise ValueError(f'{loc}: record non musicale o durata non positiva; rigenerare i dati puliti.')
         try:
             stamp = datetime.fromisoformat(ts.replace('Z', '+00:00'))
@@ -123,12 +122,15 @@ def load_data(path, timezone):
 
     previous_end = None
     session_id = 0
+    sessions = {15: 1, 30: 1, 60: 1}
     for stamp, ms, uri, title, artist, album in parsed:
         # L'inizio è stimato dalla durata. Operiamo in UTC anche a cavallo del cambio d'ora.
         if previous_end is not None:
             elapsed_ms = (stamp - previous_end) / timedelta(milliseconds=1)
-            if elapsed_ms - ms > 30 * 60 * 1000:
-                session_id += 1
+            for gap in sessions:
+                if elapsed_ms - ms >= gap * 60000:
+                    sessions[gap] += 1
+            session_id = sessions[30] - 1
         previous_end = stamp
         local = stamp.astimezone(zone)
         day = local.date()
@@ -146,7 +148,7 @@ def load_data(path, timezone):
         total_ms += ms
     return dict(first=first_day.isoformat(), last=last_day.isoformat(), zone=timezone,
                 artists=artists, tracks=tracks, albums=albums, events=events,
-                totalMs=total_ms)
+                totalMs=total_ms, sessionCounts=sessions)
 
 
 def script_json(data):
@@ -156,45 +158,33 @@ def script_json(data):
             .replace('\u2028', '\\u2028').replace('\u2029', '\\u2029'))
 
 
-def javascript_files(assets):
-    """Elenca i moduli nell'ordine condiviso da generatore, launcher e test."""
-    folder = assets / 'js'
-    names = json.loads((folder / 'modules.json').read_text(encoding='utf-8'))
-    if not isinstance(names, list) or not names or any(not isinstance(name, str) for name in names):
-        raise ValueError('modules.json deve contenere un elenco non vuoto di percorsi JavaScript.')
-    files = []
-    for name in names:
-        relative = Path(name)
-        if relative.is_absolute() or '..' in relative.parts or relative.suffix != '.js':
-            raise ValueError(f'Percorso del modulo non valido: {name}')
-        path = folder / relative
-        if not path.is_file():
-            raise FileNotFoundError(f'Modulo JavaScript mancante: {path}')
-        files.append(path)
-    if len(set(files)) != len(files):
-        raise ValueError('modules.json contiene moduli duplicati.')
-    return files
-
-
 def build_report(data, output):
     """Incorpora CSS, JavaScript, Plotly e dati in un unico HTML portatile."""
     from plotly.offline import get_plotlyjs
 
     assets = ROOT / 'analytics_assets'
     template = (assets / 'dashboard.html').read_text(encoding='utf-8')
+    # Ignora il vecchio dashboard.js se si aggiorna una cartella esistente.
+    scripts = sorted(assets.glob('[0-9][0-9]_*.js'))
+    if not scripts or scripts[0].name != '00_data.js' or scripts[-1].name != '90_navigation.js':
+        raise ValueError('Moduli della dashboard mancanti o in ordine errato.')
     replacements = {
         '<!-- CSS -->': (assets / 'dashboard.css').read_text(encoding='utf-8'),
         '/* PLOTLY */': get_plotlyjs(),
         '/* DATA */': 'const DATA = ' + script_json(data) + ';',
-        '/* APP */': '\n\n'.join(path.read_text(encoding='utf-8').rstrip() for path in javascript_files(assets)) + '\n',
+        '/* APP */': '\n'.join(p.read_text(encoding='utf-8') for p in scripts),
     }
-    # Sostituisce una sola volta ciascun segnaposto; gli input musicali sono JSON.
-    for marker, value in replacements.items():
-        if marker not in template:
-            raise ValueError(f'Segnaposto mancante nel template: {marker}')
-        template = template.replace(marker, value, 1)
+    # Cerca solo nel modello originale, mai nei valori inseriti.
+    for marker in replacements:
+        if template.count(marker) != 1:
+            raise ValueError(f'Segnaposto mancante o ripetuto: {marker}')
+    pattern = '|'.join(map(re.escape, replacements))
+    html = re.sub(pattern, lambda match: replacements[match[0]], template)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(template, encoding='utf-8')
+    with tempfile.TemporaryDirectory(dir=output.parent) as temp:
+        stage = Path(temp) / 'dashboard.html'
+        stage.write_text(html, encoding='utf-8')
+        stage.replace(output)
 
 
 def main():
@@ -202,6 +192,7 @@ def main():
     parser.add_argument('input', type=Path, nargs='?', help='CSV pulito o SQLite; se omesso, cerca prima il CSV in data/processed')
     parser.add_argument('--output', type=Path, default=ROOT / 'reports' / 'spotify_dashboard.html')
     parser.add_argument('--timezone', default='Europe/Rome', help='Fuso IANA, es. Europe/Rome')
+    parser.add_argument('--staged', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     source = args.input if args.input is not None else default_input()
     # Non ripiegare su SQLite se un CSV presente è malformato: segnala l’errore.
@@ -211,11 +202,16 @@ def main():
         data = load_data(source, args.timezone)
     except (ValueError, OSError, sqlite3.Error, csv.Error, KeyError) as exc:
         parser.exit(2, f'Errore input: {exc}\n')
-    print(f'Sorgente: {source.resolve()}')
-    build_report(data, args.output)
+    if not args.staged:
+        print(f'Sorgente: {source.resolve()}')
+    try:
+        build_report(data, args.output)
+    except (OSError, ValueError, ImportError) as exc:
+        parser.exit(2, f'Generazione HTML interrotta. {exc}\n')
     print(f"Record: {len(data['events']):,}; minuti: {data['totalMs']/60000:,.2f}")
     print(f"Periodo locale: {data['first']} – {data['last']} ({data['zone']})")
-    print(f'Report: {args.output.resolve()}')
+    if not args.staged:
+        print(f'Report: {args.output.resolve()}')
 
 
 if __name__ == '__main__':

@@ -39,10 +39,7 @@ DEFAULT_OUTPUT = ROOT / 'data' / 'processed'
 # Campi da esportare, nell'ordine delle colonne del CSV e del database.
 # Gli altri campi originali restano in memoria durante i controlli:
 # possono essere utili per distinguere riproduzioni apparentemente uguali.
-FIELDS = (
-    'ts', 'ms_played', 'spotify_track_uri', 'master_metadata_track_name',
-    'master_metadata_album_artist_name', 'master_metadata_album_album_name',
-)
+from history_schema import FIELDS, valid_track, publish, digest
 # Accetta i nomi Streaming_History_Audio*.json e
 # Streaming_History_Video*.json con suffisso introdotto da un underscore.
 # re.I rende il riconoscimento del nome indipendente da maiuscole/minuscole.
@@ -77,6 +74,11 @@ def read_history(path):
                 raise ValueError(f'Timestamp o durata mancante/non valida: {name}')
             # Controlla il formato del timestamp, senza alterare il valore originale.
             end_ms(r)
+            uri = r.get('spotify_track_uri')
+            if isinstance(uri, str) and uri.startswith('spotify:track:') and not valid_track(uri):
+                raise ValueError(f'URI brano vuoto in {name}')
+            if any(r.get(k) is not None and not isinstance(r[k], str) for k in FIELDS[2:]):
+                raise ValueError(f'Metadati musicali non testuali in {name}')
         return match.group(1).capitalize(), rows
 
     # Contenitori separati per non perdere la distinzione Audio/Video.
@@ -120,7 +122,7 @@ def content_type(r):
     # Un brano Spotify deve avere un URI con prefisso spotify:track:
     # seguito da un identificativo non vuoto.
     uri = r.get('spotify_track_uri')
-    if isinstance(uri, str) and uri.startswith('spotify:track:') and len(uri) > len('spotify:track:'):
+    if valid_track(uri):
         return 'music'
     # Non si presume che un record privo di URI sia musicale.
     # Questo può escludere anche eventuali tracce locali/non identificabili.
@@ -302,6 +304,7 @@ def main():
     parser.add_argument('--output', type=Path, default=DEFAULT_OUTPUT,
                         help='Cartella di destinazione (default: data/processed)')
     parser.add_argument('--keep-exact-duplicates', action='store_true', help='Conserva anche i record originali completamente identici')
+    parser.add_argument('--staged', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     # 8.2 - Carica tutti i record originali, separati per fonte.
     try:
@@ -354,15 +357,41 @@ def main():
                         'missing_fields': {k: sum(r.get(k) is None for r in rows) for k in FIELDS},
                         'keep_exact_duplicates': args.keep_exact_duplicates}
     # 8.8 - Salva i risultati e il report JSON leggibile.
-    csv_path, db_path = write_outputs(rows, args.output)
-    report_path = args.output / 'report_verifica.json'
-    report_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    if not rows:
+        parser.exit(2, 'Nessun ascolto musicale positivo. Output precedenti conservati.\n')
+    report['output']['blank_fields'] = {
+        k: sum(isinstance(r.get(k), str) and not r[k].strip() for r in rows) for k in FIELDS
+    }
+    report['output']['empty_strings'] = {k: sum(r.get(k) == '' for r in rows) for k in FIELDS}
+    report['output']['whitespace_only'] = {
+        k: sum(isinstance(r.get(k), str) and r[k].isspace() for r in rows) for k in FIELDS
+    }
+    out = args.output
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='.history_', dir=out) as folder:
+        folder = Path(folder)
+        csv_tmp, db_tmp = write_outputs(rows, folder)
+        check_tmp = folder / 'report_verifica.json'
+        report['files'] = {p.name: digest(p) for p in (csv_tmp, db_tmp)}
+        report['source_kind'] = 'zip' if args.input.is_file() else 'directory'
+        report['reconciled'] = sum(v['music_positive'] for v in stats.values()) - sum(removed.values()) == len(rows)
+        if not report['reconciled']:
+            raise RuntimeError('Conteggi incompatibili, pubblicazione annullata.')
+        check_tmp.write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+        csv_path, db_path, report_path = [out / p.name for p in (csv_tmp, db_tmp, check_tmp)]
+        publish({csv_tmp: csv_path, db_tmp: db_path, check_tmp: report_path})
     # 8.9 - Mostra nel terminale un riepilogo e i percorsi di output.
     for s in SOURCES:
         print(f'{s}: {len(data[s]):,} record, {len(music[s]):,} musicali con durata positiva')
     print(f'Duplicati esatti rimossi: {sum(removed.values()):,}')
     print(f'Righe finali: {len(rows):,}')
-    print(f'CSV: {csv_path}\nSQLite: {db_path}\nReport: {report_path}')
+    for field in FIELDS:
+        missing = report['output']['missing_fields'][field]
+        blank = report['output']['blank_fields'][field]
+        if missing or blank:
+            print(f'{field} — assenti o nulli {missing}, vuoti o di soli spazi {blank}')
+    if not args.staged:
+        print(f'CSV: {csv_path}\nSQLite: {db_path}\nReport: {report_path}')
 
 
 # 9. PUNTO DI INGRESSO

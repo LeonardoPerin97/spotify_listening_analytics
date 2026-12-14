@@ -1,0 +1,137 @@
+"""Verifiche su un progetto temporaneo con processi e file reali."""
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from build_dashboard import load_data
+from history_schema import FIELDS, publish
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def event(ms=30000, ts='2024-01-01T22:30:00Z', title='Prova'):
+    return dict(zip(FIELDS, (ts, ms, 'spotify:track:demo', title, 'Duo', 'ABC')))
+
+
+class Integration(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name) / 'progetto con spazi'
+        self.root.mkdir()
+        for src in ROOT.glob('*.py'):
+            shutil.copy(src, self.root)
+        shutil.copytree(ROOT / 'analytics_assets', self.root / 'analytics_assets')
+        self.raw = self.root / 'data/raw'
+        self.raw.mkdir(parents=True)
+        self.audio = self.raw / 'Streaming_History_Audio_0.json'
+        self.processed = self.root / 'data/processed'
+        self.csv = self.processed / 'streaming_history_musicale.csv'
+        self.db = self.csv.with_suffix('.sqlite3')
+        self.report = self.root / 'reports/spotify_dashboard.html'
+        self.state = self.report.with_name('.pipeline_state.json')
+        self.check = self.processed / 'report_verifica.json'
+
+    def execute(self, *args, ok=True):
+        result = subprocess.run([sys.executable, self.root / 'run_pipeline.py',
+                                 '--no-open', *args], cwd=self.root.parent,
+                                capture_output=True, text=True, encoding='utf-8',
+                                env=dict(os.environ, PYTHONIOENCODING='utf-8'))
+        self.assertEqual(result.returncode == 0, ok, result.stderr)
+        return result.stdout
+
+    def snapshot(self):
+        return [f.read_bytes() for f in (self.csv, self.db, self.check, self.report, self.state)]
+
+    def test_import_and_reuse(self):
+        row = event()
+        self.audio.write_text(json.dumps([row, event(-1), dict(row, episode_name='X'),
+                                         dict(row, episode_name='X', audiobook_title='Libro')]))
+        video = self.raw / 'Streaming_History_Video.json'
+        video.write_text(json.dumps([row, dict(row, platform='altra'),
+                                     event(60000, '2024-01-01T23:01:00Z', 'Etichetta nuova'),
+                                     event(60000, '2024-01-01T23:32:00.001Z')]))
+        self.execute()
+        diagnostic = json.loads(self.check.read_text(encoding='utf-8'))
+        self.assertEqual(diagnostic['sources']['Audio']['by_type_and_duration'],
+                         dict(music_positive=1, music_negative=1, audiobook_positive=1, podcast_positive=1))
+        self.assertEqual(diagnostic['output']['identical_export_rows_extra_retained'], 1)
+        self.assertEqual(diagnostic['output']['exact_duplicates_removed']['Video'], 1)
+        self.assertTrue(diagnostic['reconciled'])
+        data = load_data(self.csv, 'Europe/Rome')
+        self.assertEqual(data, load_data(self.db, 'Europe/Rome'))
+        self.assertEqual(data['sessionCounts'], {15: 3, 30: 3, 60: 1})
+        self.assertEqual(len(data['events']), 4)
+        self.assertEqual(data['last'], '2024-01-02')
+        self.assertEqual(load_data(self.db, 'UTC')['last'], '2024-01-01')
+        before = self.snapshot()
+        self.assertIn('Dashboard aggiornata', self.execute())
+        self.assertEqual(before, self.snapshot())
+
+    def test_no_state_and_backdated_input(self):
+        self.audio.write_text(json.dumps([event()]))
+        self.execute()
+        self.state.unlink()
+        self.csv.write_bytes(b'copia esterna')
+        self.audio.write_text(json.dumps([event(90000)]))
+        os.utime(self.audio, (10, 10))
+        self.execute(self.raw)
+        saved = list(self.processed.glob('precedenti_*/*.csv'))
+        self.assertEqual(saved[0].read_bytes(), b'copia esterna')
+        self.assertEqual(load_data(self.csv, 'UTC')['totalMs'], 90000)
+
+    def test_failed_import_and_restart(self):
+        self.audio.write_text(json.dumps([event()]))
+        self.execute()
+        before = self.snapshot()
+        for record in [event(0), dict(event(), spotify_track_uri='spotify:track:   ')]:
+            self.audio.write_text(json.dumps([record]))
+            self.execute(ok=False)
+            self.assertEqual(before, self.snapshot())
+        self.audio.write_text(json.dumps([event(12345)]))
+        self.execute('--timezone', 'Fuso/Inesistente', ok=False)
+        self.assertEqual(before, self.snapshot())
+        self.execute()
+        self.assertEqual(load_data(self.csv, 'UTC')['totalMs'], 12345)
+
+    def test_markers_and_latest_name(self):
+        (self.root / 'analytics_assets/dashboard.js').write_text('/* vecchio sorgente */')
+        rows = [event(), event(ts='2024-01-02T00:00:00Z', title='/* APP */')]
+        rows[1].update(master_metadata_album_artist_name='/* DATA */',
+                       master_metadata_album_album_name='/* PLOTLY */')
+        third = dict(event(title='<!-- CSS --></script>'), spotify_track_uri='spotify:track:2',
+                     master_metadata_album_artist_name=' ', master_metadata_album_album_name='')
+        self.audio.write_text(json.dumps([*rows, third]))
+        self.execute()
+        html = self.report.read_text(encoding='utf-8')
+        data = json.loads(html.split('<script>const DATA = ')[1].split(';</script>')[0])
+        self.assertEqual(data['tracks'][0][1:], ['/* APP */', '/* DATA */'])
+        self.assertEqual(data['albums'][-1][0], '/* PLOTLY */')
+        self.assertEqual(data['tracks'][1][1], '<!-- CSS --></script>')
+        self.assertEqual(html.count('/* APP */'), 1)
+        self.assertIn('function renderOverview(', html)
+        self.assertNotIn('/* vecchio sorgente */', html)
+        output = json.loads(self.check.read_text())['output']
+        self.assertEqual(output['empty_strings'][FIELDS[5]], 1)
+        self.assertEqual(output['whitespace_only'][FIELDS[4]], 1)
+
+    def test_restore_if_replace_fails(self):
+        target = self.root / 'primo'
+        target.write_text('valido')
+        self.audio.write_text('temporaneo')
+        with self.assertRaises(FileNotFoundError):
+            publish({self.audio: target, self.csv: self.db})
+        self.assertEqual(target.read_text(), 'valido')
+
+    def test_bad_sqlite(self):
+        path = self.root / 'schema.sqlite3'
+        with sqlite3.connect(path) as db:
+            db.execute('CREATE TABLE streaming_history (ts TEXT)')
+        with self.assertRaises((ValueError, sqlite3.Error)):
+            load_data(path, 'UTC')

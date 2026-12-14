@@ -15,7 +15,7 @@
   <h2 id="viewTitle">Panoramica</h2>
   <section id="globalFilters" class="filterbox" aria-labelledby="periodTitle">
     <div class="period-summary">
-      <div class="period-heading"><span id="periodTitle" class="period-title">Periodo di analisi</span><span id="rangeDays"></span></div>
+      <div class="period-heading"><span id="periodTitle" class="period-title">Periodo applicato</span><span id="rangeDays"></span></div>
       <span id="rangeInfo" class="small" aria-live="polite"></span>
     </div>
     <form id="periodForm" class="controls">
@@ -28,11 +28,11 @@
         </div>
         <label id="startWrap" hidden>Dal<input id="start" type="date"></label><label id="endWrap" hidden>Al<input id="end" type="date"></label>
       </div>
-      <button id="apply" type="submit" class="primary" hidden disabled>Applica</button><button id="reset" type="button" hidden>Tutto lo storico</button>
+      <button id="apply" type="submit" class="primary" hidden disabled>Applica</button><button id="cancelDates" hidden type="button">Annulla</button><button id="reset" type="button" hidden>Intero storico</button>
     </form>
-    <div id="globalError" class="error" role="alert"></div>
+    <span id="draftInfo" class="notice" role="status" hidden>Modifiche da applicare</span><div id="globalError" class="error" role="alert"></div>
   </section>
-  <div id="status" role="status" aria-live="polite"></div><section id="panel" role="tabpanel" tabindex="0"></section>
+  <button id="quickPeriod" hidden type="button"></button><div id="status" role="status" aria-live="polite"></div><section id="panel" role="tabpanel" tabindex="0"></section>
   </div>
 </main><script>/* PLOTLY */</script><script>/* DATA */</script><script>/* APP */</script>
 </body></html>

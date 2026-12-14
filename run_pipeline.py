@@ -8,7 +8,9 @@ Avvio:
     python run_pipeline.py --no-open
 """
 import argparse
-import hashlib
+import importlib.metadata
+import shutil
+from history_schema import digest, publish
 import json
 import os
 import subprocess
@@ -29,11 +31,7 @@ def fingerprints(paths):
     result = {}
     for path in sorted(paths):
         key = path.relative_to(ROOT).as_posix() if ROOT in path.parents else str(path)
-        digest = hashlib.sha256()
-        with path.open('rb') as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b''):
-                digest.update(block)
-        result[key] = digest.hexdigest()
+        result[key] = digest(path)
     return result
 
 
@@ -43,7 +41,7 @@ def read_state(path):
         state = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         return {}
-    return state if isinstance(state, dict) else {}
+    return state if isinstance(state, dict) and isinstance(state.get('prepared', {}), dict) else {}
 
 
 def write_state(path, state):
@@ -54,11 +52,14 @@ def write_state(path, state):
         temporary.replace(path)
 
 
-def older_than(target, dependencies):
-    """Al primo avvio usa le date per riconoscere risultati già disponibili."""
-    return not target.is_file() or target.stat().st_size == 0 or any(
-        path.stat().st_mtime_ns > target.stat().st_mtime_ns for path in dependencies
-    )
+def environment_signature():
+    versions = {'python': sys.version.split()[0]}
+    for name in ('plotly', 'tzdata'):
+        try:
+            versions[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            versions[name] = None
+    return versions
 
 
 @contextmanager
@@ -108,63 +109,67 @@ def update_dashboard(input_path, force, timezone):
         raise ValueError(f'Export Spotify assente o senza JSON riconosciuti in {raw}.')
 
     source = dashboard.default_input()
-    raw_dependencies = [ROOT / 'prepare_history.py', *originals]
-    raw_signature = fingerprints(raw_dependencies) if originals else None
-    prepare = bool(originals) and (force or not source.is_file() or source.stat().st_size == 0)
-    if originals and not prepare:
-        previous_raw = state.get('raw')
-        prepare = raw_signature != previous_raw if previous_raw is not None else older_than(source, raw_dependencies)
-    if prepare:
-        print('Preparazione della cronologia musicale...', flush=True)
-        subprocess.run([
-            sys.executable, str(ROOT / 'prepare_history.py'), str(raw),
-            '--output', str(ROOT / 'data' / 'processed')
-        ], cwd=ROOT, check=True)
-        source = dashboard.default_input()
-        state['raw'] = raw_signature
-        # Se la generazione HTML fallisce, la preparazione riuscita resta riutilizzabile.
-        write_state(state_path, state)
-
-    if not source.is_file():
+    processed = ROOT / 'data' / 'processed'
+    processed.mkdir(parents=True, exist_ok=True)
+    schema = ROOT / 'history_schema.py'
+    common = [schema] if schema.exists() else []
+    raw_signature = fingerprints([ROOT / 'prepare_history.py', *common, *originals]) if originals else None
+    # Senza provenienza affidabile non inferire la freschezza dalle date dei file.
+    prepare = bool(originals) and (force or not source.is_file() or not source.stat().st_size
+                                  or raw_signature != state.get('raw'))
+    if not prepare and not source.is_file():
         if report.is_file() and report.stat().st_size and not force:
-            print('Dashboard già disponibile.', flush=True)
+            print('Solo HTML disponibile. Impossibile verificarne l’aggiornamento.', flush=True)
             return report
         raise FileNotFoundError('Copia i JSON Spotify in data/raw/ oppure i dati puliti in data/processed/.')
 
     assets = ROOT / 'analytics_assets'
-    dependencies = [source, ROOT / 'build_dashboard.py', assets / 'dashboard.html',
-                    assets / 'dashboard.css', assets / 'js' / 'modules.json',
-                    *dashboard.javascript_files(assets)]
-    signature = {'files': fingerprints(dependencies), 'timezone': timezone}
-    previous_dashboard = state.get('dashboard')
-    if previous_dashboard is None:
-        rebuild = force or older_than(report, dependencies)
-        # I report precedenti al launcher usano Europe/Rome per impostazione predefinita.
-        rebuild = rebuild or timezone != 'Europe/Rome'
-    else:
-        rebuild = force or signature != previous_dashboard or not report.is_file()
-        if not rebuild:
-            rebuild = fingerprints([report]) != state.get('report')
-    rebuild = rebuild or prepare
-    if rebuild:
-        print('Generazione della dashboard...', flush=True)
+    deps = [ROOT / 'build_dashboard.py', *common,
+            *[p for p in assets.iterdir() if p.suffix in ('.html', '.css', '.js')]]
+    with tempfile.TemporaryDirectory(prefix='.pending_', dir=processed) as tmp:
+        pending = Path(tmp)
+        stage = {}
+        if prepare:
+            print('Preparazione della cronologia musicale...', flush=True)
+            subprocess.run([sys.executable, str(ROOT / 'prepare_history.py'), str(raw),
+                            '--staged', '--output', str(pending)], cwd=ROOT, check=True)
+            source = pending / 'streaming_history_musicale.csv'
+            stage = {p: processed / p.name for p in pending.iterdir() if p.is_file()}
+            # Protegge anche file manuali quando cambia l'export o manca lo stato.
+            known = state.get('prepared', {})
+            unknown = [p for p in stage.values() if p.exists() and digest(p) != known.get(p.name)]
+            if unknown:
+                backup = Path(tempfile.mkdtemp(prefix='precedenti_', dir=processed))
+                for old in unknown:
+                    shutil.copy2(old, backup / old.name)
+                print(f'Provenienza non verificata. Copie di sicurezza in {backup}.')
+            prepared = {p.name: digest(p) for p in stage}
+        else:
+            prepared = state.get('prepared', {})
+        signature = {'files': fingerprints(deps), 'source': source.name, 'digest': digest(source),
+                     'timezone': timezone, 'environment': environment_signature()}
+        if not prepare and prepared.get(source.name) != signature['digest']:
+            print('Dati elaborati esterni o modificati. Il diagnostico potrebbe riferirsi ad altri dati.')
+        if (not prepare and not force and signature == state.get('dashboard') and report.is_file()
+                and fingerprints([report]) == state.get('report')):
+            print('Dashboard aggiornata e pronta.', flush=True)
+            return report
+        print(f'Generazione da {source.name}...', flush=True)
         with tempfile.TemporaryDirectory(prefix='.pipeline_', dir=report.parent) as folder:
-            temporary = Path(folder) / 'spotify_dashboard.html'
-            subprocess.run([
-                sys.executable, str(ROOT / 'build_dashboard.py'), str(source),
-                '--output', str(temporary), '--timezone', timezone
-            ], cwd=ROOT, check=True)
-            temporary.replace(report)
-    else:
-        print('Dashboard aggiornata e pronta.', flush=True)
-
-    final_state = {
-        'raw': raw_signature if originals else state.get('raw'),
-        'dashboard': signature,
-        'report': fingerprints([report])
-    }
-    if final_state != state:
-        write_state(state_path, final_state)
+            temporary = Path(folder) / report.name
+            subprocess.run([sys.executable, str(ROOT / 'build_dashboard.py'), str(source),
+                            '--staged', '--output', str(temporary), '--timezone', timezone], cwd=ROOT, check=True)
+            final_state = {
+                'raw': raw_signature if originals else state.get('raw'),
+                'prepared': prepared, 'dashboard': signature,
+                'report': {report.relative_to(ROOT).as_posix(): digest(temporary)}
+            }
+            staged_state = Path(folder) / state_path.name
+            write_state(staged_state, final_state)
+            publish({**stage, temporary: report, staged_state: state_path})
+        if prepare:
+            print(f'Dati e diagnostica: {processed}')
+        print(f'Sorgente del report: {processed / source.name}')
     return report
 
 

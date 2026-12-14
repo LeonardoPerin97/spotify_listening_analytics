@@ -26,3 +26,7 @@ __pycache__/
 # File del sistema operativo
 .DS_Store
 Thumbs.db
+
+# Report personalizzati fuori da reports/
+*.html
+!analytics_assets/dashboard.html

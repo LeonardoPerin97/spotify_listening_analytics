@@ -1,54 +1,76 @@
-# Verifiche e riproducibilità
+# Verifica della dashboard
 
-Procedure per verificare il caricamento dei dati, le analisi e la dashboard usando fixture sintetiche o il proprio export locale.
+## Riprodurre il controllo
 
-## Test automatici
+Usa un ambiente virtuale e installa le dipendenze del README. Parti dalla cartella del progetto. Le prove automatiche usano esclusivamente dati fittizi, salvo quando passi un percorso HTML al controllo browser.
 
-Dalla cartella del progetto, dopo avere installato requirements:
-
-```powershell
+```sh
 python -m unittest discover -s tests -v
+node tests/test_dashboard.cjs
+python tests/make_demo.py
 ```
 
-Gli otto test del caricamento verificano priorità CSV/SQLite; equivalenza fra fonti con righe duplicate, offset e cambio ora legale; colonne riordinate e aggiuntive, UTF-8 senza BOM e quoting; rifiuto di durate invalide, URI non musicali o vuoti, date prive di offset; intestazioni mancanti/duplicate; dataset vuoto, escaping JSON e soglia delle sessioni tra mezzanotte e fusi diversi. Le fixture sono sintetiche, non includono la cronologia personale.
+Il primo comando esegue test unitari e di integrazione. Node verifica i calcoli senza browser e senza pacchetti npm aggiuntivi. La demo genera un HTML separato con nomi fittizi, un titolo lungo, virgolette, accenti e un punto e virgola. Si attendono 361 eventi, 27.010.000 millisecondi, 324 eventi oltre 30 secondi e 36 di esattamente 30 secondi. Il 2 gennaio 2023 è vuoto e il 3 gennaio contiene soltanto una riproduzione breve.
 
-I cinque test del preparatore verificano i percorsi predefiniti `data/raw/` e `data/processed/`, la ricerca nelle sottocartelle, la lettura da ZIP con output personalizzato, la conservazione dei duplicati su richiesta e i messaggi per input assenti.
+### Browser facoltativi per lo sviluppo
 
-Cinque test del generatore controllano l’ordine dei moduli indicato nel manifest, il loro inserimento nell’HTML, la validazione dei percorsi, i duplicati e la gestione dei file mancanti. I test usano una libreria grafica simulata per verificare l’assemblaggio.
-
-Per verificare sui propri dati esegui
-
-```powershell
-python build_dashboard.py "data/processed/streaming_history_musicale.csv" --output "reports/da_csv.html"
-python build_dashboard.py "data/processed/streaming_history_musicale.sqlite3" --output "reports/da_db.html"
-Get-FileHash reports/da_csv.html
-Get-FileHash reports/da_db.html
+```sh
+python -m pip install playwright
+python -m playwright install chromium firefox
+python tests/check_browser.py
 ```
 
-Hash uguali significano HTML identici; usare stessa versione di Plotly, stesso fuso e dati corrispondenti. L'uguaglianza può dipendere dall'ordine originario a parità di timestamp. Un CSV risalvato o un database aggiornato separatamente può legittimamente produrre differenze.
+Per Firefox usa `BROWSER=firefox python tests/check_browser.py` su Linux o macOS. In PowerShell esegui `$env:BROWSER = "firefox"` e poi `python tests/check_browser.py`. Per tornare al controllo Chromium assegna `"chromium"` alla variabile. Puoi indicare un eseguibile Chromium compatibile con `CHROMIUM_PATH`.
 
-## Verifica dell’interfaccia
+Lo script usa un contesto offline, controlla errori JavaScript e tentativi di connessione HTTP, scarica temporaneamente CSV e PNG e simula azioni su filtri, tabelle, grafici e tastiera. Con `python tests/check_browser.py reports/spotify_dashboard.html` la prova è adatta a uno storico esteso con più anni, almeno 200 artisti, ascolti nel primo giorno. Per archivi piccoli usa la demo come prova di riferimento.
 
-Sul report rigenerato è stata controllata la visualizzazione delle sei schede. Per un anno intero, la tabella in **Nel tempo** presenta quattro trimestri con i rispettivi giorni inclusi. Le due viste di **Classifiche** conservano la selezione di brani e riproduzioni di almeno 30 secondi. Nel confronto **Artisti** sono stati provati il cambio del periodo condiviso fra schede, il trimestre, il cambio di indicatore, la selezione dei primi tre, la ricerca in tutto lo storico, la selezione vuota e lo scaricamento del CSV. Sono stati controllati anche i grafici di Abitudini e Diversità.
+### Prova da un’altra cartella
 
-I controlli su aggregazione trimestrale e selezione per artista possono essere ripetuti con `node tests/test_dashboard.cjs` (Node.js serve solo per questo controllo). Le fixture includono il confine marzo/aprile, trimestri senza eventi, intervalli parziali e artisti con ordini diversi a seconda della metrica.
+Con l’ambiente virtuale attivo, sostituisci il percorso con quello reale del progetto. Lo script demo usa sempre il proprio percorso per individuare i moduli.
 
-Il test carica i moduli secondo `analytics_assets/js/modules.json`, usando lo stesso ordine del generatore Python. Verifica anche l’unicità dei percorsi e la posizione finale del modulo di avvio.
+```sh
+cd ..
+python "spotify-listening-analytics/tests/make_demo.py"
+python "spotify-listening-analytics/tests/check_browser.py"
+node "spotify-listening-analytics/tests/test_dashboard.cjs"
+```
 
-Lo stesso test verifica che percentili, media e deviazione standard si leggano senza espandere una tabella e che ogni evento entri in una sola fascia e in una sola barra dell’istogramma. Controlla inoltre il passaggio da totale a media giornaliera su mesi parziali con giorni senza eventi.
+## Controlli incrociati sui dati personali
 
-Il test JavaScript verifica inoltre sei schede principali e sei secondarie nella Panoramica, minuti senza decimali, tabella delle fasce apribile sotto il grafico e varietà annuale a barre. Per le scoperte controlla separatamente numeratori e denominatori per artisti, brani e album, periodi filtrati, prime comparse nello storico, denominatori nulli e cambio tra valori assoluti e percentuali.
+Dopo la preparazione, genera due report con lo stesso fuso e la stessa installazione Plotly.
 
-Il test JavaScript controlla i submit dei moduli Top N e periodo, la validazione di limiti e date e la correzione di un periodo dopo un errore. Verifica inoltre la formattazione dei tooltip per conteggi interi e medie decimali, comprese le tracce miste delle medie mobili.
+```sh
+python build_dashboard.py data/processed/streaming_history_musicale.csv --output reports/da_csv.html
+python build_dashboard.py data/processed/streaming_history_musicale.sqlite3 --output reports/da_db.html
+python -c "from pathlib import Path; from history_schema import digest; print(digest(Path('reports/da_csv.html')) == digest(Path('reports/da_db.html')))"
+```
 
-La riorganizzazione viene controllata anche attraverso il cambio effettivo fra le due viste di Classifiche e la corrispondenza tra attributi HTML e proprietà dataset. I percorsi predefiniti vengono provati lanciando gli script da una cartella diversa da quella del progetto.
+Il risultato atteso è `True`. Se le impronte differiscono, confronta anzitutto fuso, versione Plotly, modifiche al CSV e corrispondenza delle impronte con il JSON diagnostico. La verifica di parità non sostituisce il controllo degli scarti. Confronta anche i millisecondi e le righe con `output` nel report di verifica.
 
-## Verifica del launcher
+## Esito delle prove del 14 dicembre 2026
 
-`tests/test_run_pipeline.py` verifica il riuso dei risultati, l’esecuzione completa, i cambiamenti ai dati e ai sorgenti, la rimozione di JSON, gli aggiornamenti con data invariata, la gestione degli errori, il recupero della preparazione riuscita, i parametri del launcher e l’apertura del browser. Verifica inoltre la protezione degli aggiornamenti simultanei.
+Ambiente Linux, Python 3.12.16, Plotly 6.9.0, tzdata 2026.6, Node 24.24.0, Playwright 1.62.0. Browser in modalità senza interfaccia grafica.
 
-I controlli sui moduli includono modifiche con data invariata e cambiamenti dell’ordine nel manifest. Un modulo dichiarato assente produce un errore e il report precedente resta disponibile.
+| Prova | Risultato |
+| --- | --- |
+| Python | 31 test superati. Inclusi processi reali, sorgenti retrodatate, copie manuali, URI vuoto, risultato senza musica, rollback, output di fusi diversi e segnaposto nei metadati. |
+| JavaScript | 14 gruppi superati. Inclusi soglia, anni bisestili, giorni a zero, parità, quota Top 10, compresenze, quadranti e selezione automatica. |
+| Chromium 158 | Percorso offline completato su demo e archivio esteso. CSV con BOM e campi complessi, PNG, cambio larghezza, tastiera, filtri, zoom, ritorno e ricerca. |
+| Firefox 153 | Percorso offline completato sull’archivio esteso. Nessuna richiesta HTTP né errore JavaScript osservato. |
+| Adattamento | In Chromium, 8 viste a 320, 390, 1.024 e 1.440 px. Nessuna eccedenza orizzontale dell’intera pagina nei 32 casi. Le tabelle ampie scorrono nel proprio contenitore. |
+| Dati | Sullo stesso export CSV e SQLite prodotti coincidono byte per byte con le versioni di riferimento. Identico anche l’HTML ottenuto dalle due sorgenti con la nuova versione. |
 
-Il test JavaScript controlla l’intervallo delle date in tutte le sei schede, anche sull’intero storico, e la distribuzione dei conteggi per brano. Verifica sia la somma delle frequenze, uguale al numero di brani distinti, sia la somma ponderata dei conteggi, uguale alle riproduzioni del periodo. Include periodi vuoti e riproduzioni inferiori a 30 secondi.
+### Esempi di riferimento
 
-Le nuove verifiche coprono il passaggio da gennaio a dicembre e viceversa, gli estremi parziali, la quota fuori Top 10 e i mesi senza ascolti. Per un brano nuovo controllano la prima comparsa del suo artista anche prima dell’inizio del filtro. Per la scheda artista verificano le ore per anno, l’assenza di ascolti e il conteggio di un altro artista una sola volta nella stessa sessione.
+- Per 29.999, 30.000 e 30.001 ms si attendono un solo evento oltre 30 secondi (33,3%) e 1,5 minuti totali.
+- Per due artisti con 90 s e 10 s le quote per posizione sono 90% e 10% usando il tempo. Per numero di riproduzioni le due quote sono entrambe del 50%.
+- Una pausa stimata di 30 minuti esatti avvia una nuova sessione.
+- Con 30 giorni di calendario si possono calcolare 24 medie a 7 giorni e una a 30 giorni. La media a 365 giorni resta assente.
+
+## Controlli prima di distribuire una modifica
+
+1. Apri la demo a 1.440 e 390 px, poi passa a 320 e 1.024 senza ricaricare. Verifica visivamente che testi lunghi, indicatori, legenda e pulsanti rimangano leggibili.
+2. Cambia più volte anno e mese, controlla gli intervalli parziali e prova date invertite. Ripeti con finestre di 1, 7, 30 e 365 giorni.
+3. Da una riga oltre la centesima della tabella di una classifica apri un artista e torna indietro. Verifica il focus e lo scorrimento. Ripeti dai quadranti.
+4. Controlla intestazioni, titoli dei PNG e numero di righe nei CSV. Verifica che il pacchetto da distribuire non includa dati, cartelle di backup o report generati.
+5. Le prove automatiche non coprono dispositivi fisici, tecnologie assistive o test di comprensione con nuovi utenti. Per una verifica d’uso chiedi di confrontare due anni, trovare un artista e spiegare la differenza tra quota Top 10 e quota di riascolti.
