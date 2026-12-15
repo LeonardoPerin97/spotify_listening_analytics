@@ -2,14 +2,14 @@
 """Prepara una cronologia musicale unica dai JSON originali di Spotify.
 
 Avvio dalla cartella del progetto:
-    python prepare_history.py
-    python prepare_history.py "data/raw/export_spotify.zip"
-    python prepare_history.py "C:/Dati/export_estratto" --output "C:/Dati/elaborati"
-    python prepare_history.py --keep-exact-duplicates
+    python -m spotify_analytics.prepare_history
+    python -m spotify_analytics.prepare_history "data/raw/export_spotify.zip"
+    python -m spotify_analytics.prepare_history "C:/Dati/export_estratto" --output "C:/Dati/elaborati"
+    python -m spotify_analytics.prepare_history --keep-exact-duplicates
 
 Input predefinito: data/raw, con ricerca dei JSON nelle sottocartelle.
 Output predefinito: data/processed, con CSV, SQLite e report di verifica.
-I percorsi predefiniti sono relativi alla cartella di questo script.
+I percorsi predefiniti sono relativi alla radice del progetto.
 I percorsi passati come argomenti relativi partono dalla cartella del terminale.
 
 Legge Audio e Video, seleziona musica con durata positiva, confronta le fonti
@@ -17,6 +17,7 @@ ed elimina i record JSON identici salvo --keep-exact-duplicates. Gli originali
 sono letti senza modificarli. Richiede Python >= 3.9 e librerie standard.
 """
 # 1. LIBRERIE STANDARD
+from . import track_identity
 import argparse  # Legge argomenti e opzioni da terminale.
 import bisect  # Cerca rapidamente in sequenze ordinate.
 import csv  # Scrive il file tabellare CSV.
@@ -32,14 +33,14 @@ from zipfile import BadZipFile, ZipFile  # Legge direttamente gli archivi ZIP.
 
 # 2. CONFIGURAZIONE
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_INPUT = ROOT / 'data' / 'raw'
 DEFAULT_OUTPUT = ROOT / 'data' / 'processed'
 
 # Campi da esportare, nell'ordine delle colonne del CSV e del database.
 # Gli altri campi originali restano in memoria durante i controlli:
 # possono essere utili per distinguere riproduzioni apparentemente uguali.
-from history_schema import FIELDS, valid_track, publish, digest
+from .history_schema import FIELDS, valid_track, publish, digest
 # Accetta i nomi Streaming_History_Audio*.json e
 # Streaming_History_Video*.json con suffisso introdotto da un underscore.
 # re.I rende il riconoscimento del nome indipendente da maiuscole/minuscole.
@@ -332,6 +333,7 @@ def main():
     rows = []
     seen = set()
     removed = Counter()
+    samples = defaultdict(list)
     for s in SOURCES:  # Priorita ad Audio per duplicati esatti tra fonti.
         for r in music[s]:
             key = full_key(r)
@@ -342,6 +344,8 @@ def main():
                 continue
             seen.add(key)
             rows.append(r)
+            if s == 'Audio' and r.get('reason_end') == 'trackdone' and r.get('skipped') is False:
+                samples[r['spotify_track_uri']].append(r['ms_played'])
     # 8.6 - Ordina per istante di fine riproduzione, non per nome file.
     rows.sort(key=end_ms)
     # Conta le righe che diventano uguali dopo la selezione delle sei
@@ -373,13 +377,16 @@ def main():
         csv_tmp, db_tmp = write_outputs(rows, folder)
         check_tmp = folder / 'report_verifica.json'
         report['files'] = {p.name: digest(p) for p in (csv_tmp, db_tmp)}
+        durations = folder / track_identity.DURATIONS
+        track_identity.write_durations(durations, samples, report['files'])
         report['source_kind'] = 'zip' if args.input.is_file() else 'directory'
         report['reconciled'] = sum(v['music_positive'] for v in stats.values()) - sum(removed.values()) == len(rows)
         if not report['reconciled']:
             raise RuntimeError('Conteggi incompatibili, pubblicazione annullata.')
         check_tmp.write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
         csv_path, db_path, report_path = [out / p.name for p in (csv_tmp, db_tmp, check_tmp)]
-        publish({csv_tmp: csv_path, db_tmp: db_path, check_tmp: report_path})
+        publish({csv_tmp: csv_path, db_tmp: db_path, check_tmp: report_path,
+                 durations: out / durations.name})
     # 8.9 - Mostra nel terminale un riepilogo e i percorsi di output.
     for s in SOURCES:
         print(f'{s}: {len(data[s]):,} record, {len(music[s]):,} musicali con durata positiva')

@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
-import prepare_history as preparation
+from spotify_analytics import prepare_history as preparation
 
 
 class TestPreparation(unittest.TestCase):

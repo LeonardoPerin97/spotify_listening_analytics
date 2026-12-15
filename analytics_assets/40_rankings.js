@@ -44,7 +44,7 @@ function renderRankingResults(a) {
     metrics[m],
     'Quota',
     ...metrics.filter((_, i) => i !== m),
-    ...(e === 1 ? ['URI brano'] : []),
+    ...(e === 1 ? ['URI del brano · intero storico'] : []),
   ];
   const rows = r.map(([id, v], i) => [
     i + 1,
@@ -52,7 +52,7 @@ function renderRankingResults(a) {
     labelValue(value(v, m), m),
     pct(v[m] / total),
     ...displayVec(v).filter((_, j) => j !== m),
-    ...(e === 1 ? [DATA.tracks[id][0]] : []),
+    ...(e === 1 ? [trackCodes(id)] : []),
   ]);
   const title = 'Top ' + fmt(r.length) + ' · ' + entities[e] + ' per ' + metrics[m].toLowerCase();
   const results = $('rankingResults');

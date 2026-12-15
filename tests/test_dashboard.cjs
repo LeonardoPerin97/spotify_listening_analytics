@@ -137,6 +137,70 @@ check('Finestre intere', () => {
     near(v[n], (n - 1) / n);
   }
 });
+check('Fasce delle sessioni e limiti esatti', () => {
+  const minutes = [0, 5, 10, 20, 30, 45, 60, 90, 120];
+  const plays = [1, 2, 3, 6, 11, 16, 21, 31, 51];
+  const items = minutes.map((m, i) => ({ ms: m * 60000 || 1, n: plays[i] }));
+  items.push({ ms: 299999, n: 5 }, { ms: 7200001, n: 200 });
+  assert.equal(groupSessions(items, 'minutes').counts.join(), '2,1,1,1,1,1,1,1,2,0,0,0,0,0,0');
+  assert.equal(groupSessions(items, 'plays').counts.join(), '1,1,2,1,1,1,1,1,1,0,0,1,0,0,0');
+  const cut = sessionSummary(analyse(365, 365));
+  assert.equal(groupSessions(cut.items, 'plays').counts[0], 1);
+  assert.equal(groupSessions(cut.items, 'minutes').shares[0], '100,0%');
+});
+check('Durate da 120 minuti in poi, senza arrotondare i millisecondi', () => {
+  const limits = [120, 150, 180, 240, 300, 360, 480];
+  const items = limits.flatMap(m => [{ ms: m * 60000 - 1 }, { ms: m * 60000 }]);
+  items.push({ ms: 675 * 60000 });
+  const full = groupSessions(items, 'minutes');
+  assert.equal(full.labels.slice(8).join(), '120–<150,150–<180,180–<240,240–<300,300–<360,360–<480,≥ 480');
+  assert.equal(full.counts.slice(7).join(), '1,2,2,2,2,2,2,2');
+  assert.equal(full.shares.at(-1), pct(2 / items.length));
+  assert.equal(full.counts.reduce((sum, n) => sum + n, 0), items.length);
+});
+check('Fasce oltre 50 riproduzioni nella distribuzione complessiva', () => {
+  const items = [50, 51, 75, 76, 100, 101, 150, 151, 200, 201, 300, 301, 400, 401, 1302].map(n => ({ n }));
+  const full = groupSessions(items, 'plays');
+  assert.equal(full.labels.slice(8).join(), '51–75,76–100,101–150,151–200,201–300,301–400,≥ 401');
+  assert.equal(full.counts.slice(7).join(), '1,2,2,2,2,2,2,2');
+  assert.equal(full.shares.at(-1), pct(2 / items.length));
+  assert.equal(full.counts.reduce((sum, n) => sum + n, 0), items.length);
+});
+check('Artisti distinti per sessione e per parte inclusa nel periodo', () => {
+  const all = sessionSummary(analyse(0, 367)).items;
+  assert.equal(all.map(x => x.artistCount).join(), '2,2,1');
+  assert.equal(all[1].n, 4);
+  const firstDay = sessionSummary(analyse(365, 365)).items[0];
+  assert.equal(firstDay.cut, true);
+  assert.equal(firstDay.artistCount, 1);
+  assert.equal(sessionSummary(analyse(366, 366)).items[0].artistCount, 2);
+});
+check('Varietà per sessione e denominatori delle quote', () => {
+  const stats = sessionVariety([
+    { n: 1, artistCount: 1 }, { n: 5, artistCount: 1 },
+    { n: 3, artistCount: 2 }, { n: 4, artistCount: 3 },
+  ]);
+  near(stats.mean, 1.75);
+  near(stats.median, 1.5);
+  assert.equal(stats.max, 3);
+  assert.equal(stats.singleArtist, 2);
+  assert.equal(stats.total, 4);
+  assert.equal(stats.singleArtistMultiplePlays, 1);
+  assert.equal(stats.multiplePlays, 3);
+  assert.equal(stats.distribution.counts.join(), '2,1,1');
+  const single = sessionVariety(sessionSummary(analyse(365, 365)).items);
+  assert.equal(single.multiplePlays, 0);
+  assert.equal(single.singleArtist, 1);
+  assert.equal(single.distribution.labels.join(), '1');
+});
+check('Fasce per numero di artisti nelle sessioni', () => {
+  const items = [1, 10, 11, 15, 16, 20, 21, 30, 31, 50, 51, 75, 76, 100, 101, 229]
+    .map(artistCount => ({ artistCount, n: artistCount }));
+  const stats = sessionVariety(items);
+  assert.equal(stats.distribution.labels.slice(10).join(), '11–15,16–20,21–30,31–50,51–75,76–100,≥ 101');
+  assert.equal(stats.distribution.counts.slice(10).join(), '2,2,2,2,2,2,2');
+  assert.equal(stats.distribution.counts.reduce((sum, n) => sum + n, 0), items.length);
+});
 check('Sessioni e compresenze', () => {
   const b = analyse(366, 366),
     p = profileStats(b, 0);
@@ -202,5 +266,44 @@ check('Formati e CSV', () => {
   assert.equal(safeCsv('a";è'), '"a"";è"');
   assert.equal(safeCsv(' =1+1')[1], "'");
   assert.equal(fmt(null), '—');
+});
+check('Serie annuali, anni vuoti e minuti', () => {
+  const p = profileStats({ lo: 0, hi: lastIndex }, 0);
+  for (const metric of [0, 1, 2]) {
+    const top = ranking(p.tracks, 1, metric, 5);
+    const info = trackBreakdown(top, p.rows, 0, lastIndex, metric);
+    assert.equal(info.years.join(), '2023,2024,2025');
+    for (const [id, v] of top) {
+      const row = info.series.get(id);
+      assert.equal(row.counts.reduce((x, y) => x + y, 0), v[metric]);
+      assert.equal(row.album, 0);
+    }
+    assert.equal(info.series.get(0).counts.join(), ['1,1,0', '1,0,0', '90000,30000,0'][metric]);
+  }
+});
+check('Periodo filtrato, edizioni e aggregazione > 30 s', () => {
+  const p = profileStats({ lo: 365, hi: 365 }, 0);
+  assert.equal(trackBreakdown([...p.tracks], p.rows, 365, 365, 0).series.get(0).counts.join(), '1');
+  const top = [[0, [3, 1, 105000]]];
+  const events = [[0, 1, 10000, 0, 0, 2], [0, 2, 5000, 0, 0, 2], [365, 1, 90000, 0, 0, 1]];
+  assert.equal(trackBreakdown(top, events, 0, 365, 0).series.get(0).album, 2);
+  assert.equal(trackBreakdown(top, events, 0, 365, 1).series.get(0).album, 2);
+  assert.equal(trackBreakdown(top, events, 0, 365, 2).series.get(0).album, 2);
+});
+check('Copertina per URI, parità, filtro e serie aggregate', () => {
+  const top = [[0, [7, 0, 0]]];
+  const events = [
+    [0, 1, 2000, 0, 0, 2, 0, 0], [0, 1, 1000, 0, 0, 2, 0, 0],
+    [0, 2, 1000, 0, 0, 1, 0, 0], [0, 3, 1000, 0, 0, 1, 0, 0],
+    [365, 1, 90000, 0, 0, 0, 1, 1], [365, 2, 90000, 0, 0, 0, 1, 1],
+    [365, 3, 90000, 0, 0, 0, 1, 1],
+  ];
+  const stats = (rows, lo=0) => trackBreakdown(top, rows, lo, 365, 2).series.get(0);
+  assert.equal(stats(events).album, 2);
+  assert.equal(stats(events).counts.join(), '5000,270000');
+  assert.equal(stats(events, 365).album, 0);
+  assert.equal(stats(events.slice(1)).album, 0);
+  assert.equal(stats([events[1], events[2]]).album, 1);
+  assert.equal(stats([events[1], [365, 0, 1000, 0, 0, 0, 0, 1]]).album, 0);
 });
 console.log(count + ' gruppi superati');

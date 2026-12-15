@@ -40,12 +40,20 @@ node "spotify-listening-analytics/tests/test_dashboard.cjs"
 Dopo la preparazione, genera due report con lo stesso fuso e la stessa installazione Plotly.
 
 ```sh
-python build_dashboard.py data/processed/streaming_history_musicale.csv --output reports/da_csv.html
-python build_dashboard.py data/processed/streaming_history_musicale.sqlite3 --output reports/da_db.html
-python -c "from pathlib import Path; from history_schema import digest; print(digest(Path('reports/da_csv.html')) == digest(Path('reports/da_db.html')))"
+python -m spotify_analytics.build_dashboard data/processed/streaming_history_musicale.csv --output reports/da_csv.html
+python -m spotify_analytics.build_dashboard data/processed/streaming_history_musicale.sqlite3 --output reports/da_db.html
+python -c "from pathlib import Path; from spotify_analytics.history_schema import digest; print(digest(Path('reports/da_csv.html')) == digest(Path('reports/da_db.html')))"
 ```
 
 Il risultato atteso è `True`. Se le impronte differiscono, confronta anzitutto fuso, versione Plotly, modifiche al CSV e corrispondenza delle impronte con il JSON diagnostico. La verifica di parità non sostituisce il controllo degli scarti. Confronta anche i millisecondi e le righe con `output` nel report di verifica.
+
+## Controlli del riconoscimento dei brani
+
+`tests/test_track_identity.py` verifica la normalizzazione dei titoli, la grafia visualizzata, il cambio di titolo dello stesso URI, i nomi degli ospiti, l’ordine dei crediti, i dati mancanti, le versioni, la finestra di 250 ms e la soglia stretta di 3 secondi. Controlla anche che un’edizione senza durata non colleghi due registrazioni incompatibili. I test di integrazione verificano gli scarti Audio, il riuso delle stime, la rigenerazione del registro e il recupero dopo errori.
+
+In JavaScript si controllano la somma delle colonne annuali e la scelta della copertina anche quando più URI condividono un album. Il test nel browser verifica che ogni URI sia presente una volta sola e che sull’intero archivio i riascolti siano pari alle riproduzioni meno i brani distinti.
+
+**Verifica del 15 dicembre 2026.** Superati 56 test Python e 23 gruppi di test JavaScript. Percorso offline completato su demo e storico esteso in Chromium 158. I due formati dello stesso import hanno prodotto pagine HTML identiche. Le prove precedenti sono riportate sotto con la rispettiva data.
 
 ## Esito delle prove del 14 dicembre 2026
 

@@ -1,3 +1,180 @@
+// Sessioni globali, contenuto calcolato unicamente sugli eventi nel filtro.
+function sessionSummary(a) {
+  if (a.sessionStats) return a.sessionStats;
+  const rows = DATA.events,
+    start = lowerBoundDay(rows, a.lo),
+    stop = lowerBoundDay(rows, a.hi + 1);
+  const items = [];
+  const artists = new Set();
+  for (let i = start; i < stop; i++) {
+    const [day, , ms, , artist, , id] = rows[i];
+    if (items.at(-1)?.id !== id) {
+      artists.clear();
+      items.push({ id, start: day, ms: 0, n: 0, cut: rows[i - 1]?.[6] === id });
+    }
+    const x = items.at(-1);
+    artists.add(artist);
+    x.artistCount = artists.size;
+    x.ms += ms;
+    x.n++;
+    x.end = day;
+  }
+  if (items.length && rows[stop]?.[6] === items.at(-1).id) items.at(-1).cut = true;
+  const mins = items.map((x) => x.ms / 60000).sort((a, b) => a - b),
+    counts = items.map((x) => x.n).sort((a, b) => a - b);
+  a.sessionStats = {
+    items,
+    cut: items.filter((i) => i.cut).length,
+    stats: [
+      ['Media', null],
+      ['Mediana', 0.5],
+      ['25° percentile', 0.25],
+      ['75° percentile', 0.75],
+      ['90° percentile', 0.9],
+      ['95° percentile', 0.95],
+      ['Minimo', 0],
+      ['Massimo', 1],
+    ].map(([label, p]) => [
+      label,
+      ...[mins, counts].map((values) =>
+        p == null ? values.reduce((sum, n) => sum + n, 0) / values.length : quantile(values, p),
+      ),
+    ]),
+  };
+  return a.sessionStats;
+}
+function groupSessions(items, metric) {
+  const minutes = metric === 'minutes';
+  const artists = metric === 'artists';
+  const starts = artists
+    ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 16, 21, 31, 51, 76, 101]
+    : minutes
+      ? [0, 5, 10, 20, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480]
+      : [1, 2, 3, 6, 11, 16, 21, 31, 51, 76, 101, 151, 201, 301, 401];
+  const labels = starts.map((lo, i) => {
+    const next = starts[i + 1];
+    if (!next) return '≥ ' + lo;
+    if (minutes) return lo === 0 ? '< ' + next : lo + '–<' + next;
+    return next === lo + 1 ? String(lo) : lo + '–' + (next - 1);
+  });
+  const counts = starts.map(() => 0);
+  for (const item of items) {
+    const value = artists ? item.artistCount : minutes ? item.ms / 60000 : item.n;
+    let bin = 0;
+    while (bin + 1 < starts.length && value >= starts[bin + 1]) bin++;
+    counts[bin]++;
+  }
+  if (artists) {
+    while (counts.length > 1 && !counts.at(-1)) {
+      counts.pop();
+      labels.pop();
+    }
+  }
+  const shares = counts.map((n) => {
+    const share = items.length ? n / items.length : null;
+    return share > 0 && share < 0.001 ? (share < 0.0001 ? '< 0,01%' : f2(share * 100) + '%') : pct(share);
+  });
+  const unit = artists ? 'Artisti distinti' : minutes ? 'Minuti ascoltati' : 'Riproduzioni';
+  return { labels, counts, shares, unit, metric };
+}
+function plotSessionFrequencies({ labels, counts, shares, unit, metric }, id = 'sessionFrequencies') {
+  const artists = metric === 'artists';
+  const horizontal = artists ? $(id).clientWidth < 740 : window.innerWidth <= 560;
+  const maximum = Math.max(...counts);
+  const categories = {
+    type: 'category',
+    tickmode: 'linear',
+    dtick: 1,
+    tickangle: horizontal || (artists && $(id).clientWidth >= labels.length * 59) ? 0 : -60,
+    ...(artists ? { title: 'Artisti distinti per sessione' } : {}),
+    ...(horizontal ? { autorange: 'reversed', showgrid: false, tickformat: '' } : {}),
+  };
+  const frequencies = {
+    type: 'linear',
+    title: 'Sessioni',
+    rangemode: 'tozero',
+    tickformat: ',.0f',
+    ...(maximum < 6 ? { dtick: 1 } : {}),
+    ...(horizontal ? { range: [0, maximum * 1.35], showgrid: true, gridcolor: '#e4ece6', nticks: 4 } : {}),
+    ...(artists && !horizontal ? { range: [0, maximum * 1.15] } : {}),
+  };
+  renderPlot(
+    id,
+    [
+      {
+        ...(horizontal ? bar(counts, labels, 'Sessioni') : bar(labels, counts, 'Sessioni')),
+        orientation: horizontal ? 'h' : 'v',
+        text: counts.map((n, i) => n && (artists || horizontal || i >= 8) ? fmt(n) : ''),
+        textposition: 'outside',
+        textfont: { size: 12, color: '#22462e' },
+        textangle: 0,
+        cliponaxis: false,
+        customdata: counts.map((n, i) => [labels[i], fmt(n) + (n === 1 ? ' sessione' : ' sessioni'), shares[i]]),
+        hovertemplate: unit + ' · %{customdata[0]}<br>%{customdata[1]} · %{customdata[2]}<extra></extra>',
+      },
+    ],
+    {
+      ...(horizontal ? { height: artists ? Math.max(265, 60 + labels.length * 27) : 465, margin: { l: 68, r: 12 } } : {}),
+      ...(artists ? { bargap: Math.max(0.23, 1 - labels.length * 0.13) } : {}),
+      xaxis: horizontal ? frequencies : categories,
+      yaxis: horizontal ? categories : frequencies,
+    },
+  );
+}
+function sessionDetails(s, freq) {
+  const cutNote = s.cut
+    ? `<p class="note">${s.cut === 1 ? 'Una sessione si estende' : 'Due sessioni si estendono'} oltre le date selezionate. Contano solo le riproduzioni nel periodo.</p>`
+    : '';
+  const summary = fmt(s.items.length) + (s.items.length === 1 ? ' sessione di ascolto' : ' sessioni di ascolto');
+  const distribution = card(
+    'Distribuzione delle sessioni',
+    segmented('sessionMetric', [['minutes', 'Minuti ascoltati'], ['plays', 'Riproduzioni']], 'Distribuzione per') +
+      plotBox('sessionFrequencies') +
+      dataTable(
+        'frequenze_sessioni',
+        [freq.unit + ' per sessione', 'Sessioni', 'Quota'],
+        freq.labels.map((label, i) => [label, fmt(freq.counts[i]), freq.shares[i]]),
+        'Sessioni per ' + freq.unit.toLowerCase(),
+      ),
+  );
+  const statistics = card(
+    'Statistiche per sessione',
+    table(
+      'statistiche_sessioni',
+      ['Statistica', 'Minuti ascoltati', 'Riproduzioni'],
+      s.stats.map(([name, time, n]) => [
+        name,
+        time < 0.005 ? '< 0,01' : f2(time),
+        Number.isInteger(n) ? fmt(n) : f2(n),
+      ]),
+      { title: 'Statistiche per sessione' },
+    ),
+  );
+  return fold(
+    'sessionDetails',
+    'Durate e statistiche delle sessioni',
+    '<p class="note">' + summary + ' · Una pausa di almeno 30 minuti separa due sessioni.</p>' +
+      cutNote +
+      '<div class="grid">' + distribution + statistics + '</div>' +
+      dataTable(
+        'sessioni',
+        [
+          'Sessione',
+          'Primo giorno incluso',
+          'Ultimo giorno incluso',
+          'Riproduzioni',
+          'Artisti distinti',
+          'Minuti',
+          'In parte fuori periodo',
+        ],
+        s.items.map((x) => [
+          x.id + 1, iso(x.start), iso(x.end), x.n, x.artistCount, f2(x.ms / 60000), x.cut ? 'Sì' : 'No',
+        ]),
+        'Sessioni di ascolto',
+        { summary: 'Mostra singole sessioni' },
+      ),
+  );
+}
 function activeDayCard(active, nd) {
   return [
     'Giorni attivi',
@@ -127,7 +304,14 @@ function renderOverview(a) {
       false,
       'Percentili interpolati e deviazione standard sull’intera selezione.',
     );
-  const recap = `<div class="summary-row"><span>Durata mediana <b>${duration(quantile(d, 0.5))}</b></span><span>Durata media <b>${duration(mean)}</b></span><span>Minuti al giorno <b>${f1(minutes / nd)}</b></span><span>Per giorno attivo <b>${f1(active ? minutes / active : null)}</b></span></div>`;
+  const sessions = sessionSummary(a);
+  const frequencies = groupSessions(sessions.items, state.sessionMetric);
+  const recap = `<div class="summary-row">
+    <span>Durata mediana per riproduzione <b>${duration(quantile(d, 0.5))}</b></span>
+    <span>Durata media per riproduzione <b>${duration(mean)}</b></span>
+    <span>Minuti medi al giorno <b>${f1(minutes / nd)}</b></span>
+    <span>Minuti medi per giorno attivo <b>${f1(active ? minutes / active : null)}</b></span>
+  </div>`;
   mount(
     '<div class="headline overview-summary">' +
       summary +
@@ -136,7 +320,8 @@ function renderOverview(a) {
       top +
       '</div>' +
       recap +
-      fold('durations', 'Durate e statistiche', '<div class="grid">' + detail + '</div>') +
+      fold('durations', 'Durate e statistiche delle riproduzioni', '<div class="grid">' + detail + '</div>') +
+      sessionDetails(sessions, frequencies) +
       fold(
         'definitions',
         'Come si contano gli ascolti?',
@@ -144,14 +329,17 @@ function renderOverview(a) {
 <li><strong>Riproduzioni:</strong> ogni ascolto di durata superiore a zero, anche di pochi secondi.</li>
 <li><strong>Minuti ascoltati:</strong> somma della durata effettiva di tutti gli ascolti.</li>
 <li><strong>Riproduzioni &gt; 30 s (%):</strong> quota degli ascolti durati più di 30 secondi sul totale delle riproduzioni.</li>
-<li><strong>Brani distinti:</strong> identificati dal codice Spotify (URI).</li>
+<li><strong>Brani distinti:</strong> lo stesso URI conta una volta. Per unire edizioni diverse devono coincidere titolo, artista dell’album e artisti accreditati. Nel titolo ignoriamo maiuscole, accenti, punteggiatura, apostrofi, parentesi e spazi. Le parole tra parentesi contano. Versioni diverse o durate affidabili che differiscono di oltre 3 secondi restano separate.</li>
 <li><strong>Artisti distinti:</strong> identificati dal nome dell'artista dell'album.</li>
 <li><strong>Album distinti:</strong> identificati dalla combinazione di titolo e artista.</li>
 <li><strong>Giorni attivi:</strong> giorni con almeno una riproduzione.</li>
 </ul>
+${DATA.identity?.missing ? '<p>Nel tuo storico mancano i crediti per ' + fmt(DATA.identity.missing) + ' URI da confrontare. Queste edizioni restano separate.</p>' : ''}
+${DATA.identity?.candidates && !DATA.identity.hasDurations ? '<p>Stime delle durate assenti per questo archivio. Il confronto usa solo titoli, artisti e indicazioni di versione.</p>' : ''}
 <p>Tutti gli ascolti sono attribuiti alla data e all'ora in cui terminano, secondo il fuso orario${DATA.zone === 'Europe/Rome' ? ' italiano' : ''} (${esc(DATA.zone)}).</p>`,
       ),
   );
+  plotSessionFrequencies(frequencies);
   renderPlot('glance', [t], {
     height: 245,
     yaxis: { rangemode: 'tozero', tickformat: ',.0f' },

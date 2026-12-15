@@ -131,6 +131,7 @@ const state = {
   artistListScope: 'top',
   manualArtists: false,
   durationMode: 'bands',
+  sessionMetric: 'minutes',
   distributionFull: false,
   timelineAuto: true,
 };
@@ -153,9 +154,15 @@ function labelValue(n, m) {
 function metricHoverFormat(metric, average = false) {
   return metric === 2 || average ? ',.2f' : ',.0f';
 }
-// In caso di titoli/artisti uguali con URI differenti, mantieni etichette
-// distinguibili anche nelle legende e nelle classifiche per periodo.
-const trackLabels = DATA.tracks.map((t) => t[1] + ' — ' + t[2]);
+// I codici delle edizioni sono disponibili nelle tabelle e nei CSV.
+function trackName(id) {
+  const detail = DATA.trackDetails?.[id];
+  return DATA.tracks[id][1] + (detail ? ' · ' + detail : '');
+}
+function trackCodes(id) {
+  return DATA.trackUris?.[id]?.join(' | ') || DATA.tracks[id][0];
+}
+const trackLabels = DATA.tracks.map((t, id) => trackName(id) + ' — ' + t[2]);
 function getLabel(e, id) {
   if (e === 0) return DATA.artists[id];
   if (e === 1) return trackLabels[id];
@@ -354,7 +361,7 @@ function jaccard(a, b) {
 }
 function discoveryBreakdown(period, entity) {
   const first = [firstArtist, firstTrack, firstAlbum][entity];
-  // Brani nuovi: l'artista è quello registrato al primo evento dell'URI.
+  // Brani nuovi: l'artista è quello registrato al primo evento del brano.
   const counts = entity === 1 ? [0, 0, 0] : [0, 0];
   for (const id of period.map.keys()) {
     if (first[id] < period.lo) counts[0]++;
@@ -496,6 +503,7 @@ function profileStats(a, id) {
     years,
     tracks,
     albums,
+    rows,
     peak,
     peers,
     sessions,

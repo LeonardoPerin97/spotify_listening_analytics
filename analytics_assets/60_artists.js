@@ -75,41 +75,106 @@ function artistViewSwitch() {
     '</div>'
   );
 }
-function profileDistribution(map, entity, metric, total) {
-  const items = ranking(map, entity, metric, map.size);
-  const noun = entity === 1 ? 'brani' : 'album';
-  const displayName = (id) => (entity === 1 ? DATA.tracks[id][1] : DATA.albums[id][0]);
-  const rows = items.map(([id, v]) => [
-    displayName(id),
-    ...displayVec(v),
-    pct(v[metric] / total[metric]),
-    ...(entity === 1 ? [DATA.tracks[id][0]] : []),
-  ]);
-  const top = items.slice(0, 5).map(([id, v]) => [displayName(id), v[metric]]);
-  if (items.length > 5) top.push(['Altri ' + noun, total[metric] - top.reduce((sum, [, n]) => sum + n, 0)]);
-  const bars = top
-    .map(
-      ([name, n]) =>
-        `<li><div class="leader-row"><span class="leader-name">${esc(name)}</span><span class="leader-minutes">${labelValue(metric === 2 ? n / 60000 : n, metric)} ${unitFor(metric)} · ${pct(n / total[metric])}</span></div><div class="leader-track" aria-hidden="true"><i style="width:${(100 * n) / total[metric]}%"></i></div></li>`,
-    )
-    .join('');
-  return card(
-    entity === 1 ? 'Brani più ascoltati' : 'Album più ascoltati',
-    (bars
-      ? '<ul class="leaders shares">' + bars + '</ul>'
-      : '<p class="empty">Nessun ascolto per questo indicatore.</p>') +
-      table(
-        'artista_' + noun,
-        [entity === 1 ? 'Brano' : 'Album', ...metrics, 'Quota', ...(entity === 1 ? ['URI brano'] : [])],
-        rows,
-        {
-          wrap: [0],
-          summary: 'Mostra dati',
-          title: DATA.artists[state.profileArtist] + ' · ' + noun + ' · ' + metrics[metric],
-        },
-      ),
-  );
+// La metrica modifica le colonne annuali. La copertina segue sempre le
+// riproduzioni del periodo, prima per URI e poi per album di quell'URI.
+function trackBreakdown(items, rows, lo, hi, metric) {
+  const start = calendar[lo].year;
+  const years = Array.from({ length: calendar[hi].year - start + 1 }, (_, i) => start + i);
+  const series = new Map(items.map(([id]) => [id, { counts: years.map(() => 0), editions: new Map() }]));
+  function tally(map, key, ms, pos) {
+    if (!map.has(key)) map.set(key, { key, plays: 0, ms: 0 });
+    const data = map.get(key);
+    data.plays++;
+    data.ms += ms;
+    data.last = pos;
+    return data;
+  }
+  function winner(map) {
+    return [...map.values()].sort((a, b) => b.plays - a.plays || b.ms - a.ms || b.last - a.last)[0];
+  }
+  for (const [pos, row] of rows.entries()) {
+    const [day, , ms, id, , album, , edition = 0] = row;
+    const item = series.get(id);
+    if (!item || day < lo || day > hi) continue;
+    item.counts[calendar[day].year - start] += metric === 2 ? ms : metric === 1 ? Number(over30(ms)) : 1;
+    const source = tally(item.editions, edition, ms, pos);
+    if (!source.albums) source.albums = new Map();
+    tally(source.albums, album, ms, pos);
+  }
+  let max = 0;
+  for (const item of series.values()) {
+    const source = winner(item.editions);
+    if (source) item.album = winner(source.albums).key;
+    max = Math.max(max, ...item.counts);
+  }
+  return { years, series, max };
 }
+
+function albumImage(id) {
+  const image = DATA.covers?.[id];
+  const img = image ? `<img alt="" src="data:image/webp;base64,${image}" onerror="this.remove()">` : '';
+  return `<span class="album-art" aria-hidden="true">${entityIcon(2)}${img}</span>`;
+}
+
+function trackYears(info, id, metric) {
+  const { counts } = info.series.get(id);
+  const peak = Math.max(...counts);
+  const bars = counts.map((n, i) => {
+    const year = info.years[i];
+    const label = metric === 2 ? f2(n / 60000) : fmt(n);
+    const text = `${year} · ${label} ${unitFor(metric)}`;
+    const v = metric === 2 ? n / 60000 : n;
+    const tiny = n && v < 1 ? '&lt;1' : fmt(v);
+    const compact = v >= 10000 ? fmt(v / 1000) + 'k' : v >= 1000 ? f1(v / 1000) + 'k' : tiny;
+    return `<span class="year-col${n === peak ? ' year-high' : ''}" title="${esc(text)}" aria-label="${esc(text)}">
+      <span class="year-count${v >= 1000 ? ' wide-number' : ''}">${n ? compact : ''}</span>
+      <span class="year-bar" style="height:${n ? Math.max(2, 42 * n / info.max) : 1}px"></span>
+      <span class="year-date">${info.years.length < 6 ? year : '’' + String(year).slice(-2)}</span></span>`;
+  }).join('');
+  return `<div class="year-strip" role="group" aria-label="${esc(metrics[metric])} per anno">${bars}</div>`;
+}
+
+function profileDistribution(p, entity, metric, period) {
+  const songs = entity === 1;
+  const map = songs ? p.tracks : p.albums;
+  const items = ranking(map, entity, metric, map.size);
+  const noun = songs ? 'brani' : 'album';
+  const displayName = (id) => songs ? trackName(id) : DATA.albums[id][0];
+  const rows = items.map(([id, v]) => [
+    displayName(id), ...displayVec(v), pct(v[metric] / p.total[metric]),
+    ...(songs ? [trackCodes(id)] : []),
+  ]);
+  const top = items.slice(0, 5);
+  const info = songs && top.length ? trackBreakdown(top, p.rows, period.lo, period.hi, metric) : null;
+  const years = info && info.years.length > 1 ? info.years : [];
+  const ticks = years.map(y => `<span title="${y}">${years.length < 6 ? y : '’' + String(y).slice(-2)}</span>`).join('');
+  const heading = years.length ? `<div class="by-year">${esc(metrics[metric])} per anno<div class="year-ticks">${ticks}</div></div>` : '';
+  const shown = n => `<span class="album-value">${labelValue(metric === 2 ? n / 60000 : n, metric)}${metric === 2 ? ' min' : ''} <span>·</span> ${pct(n / p.total[metric])}</span>`;
+  const bars = top.map(([id, v], i) => {
+    const n = v[metric], album = songs ? info.series.get(id).album : id;
+    const title = songs && DATA.trackDetails?.[id] === DATA.albums[album][0]
+      ? DATA.tracks[id][1] : displayName(id);
+    const subtitle = songs ? `<div class="album-sub">${esc(DATA.albums[album][0])}</div>` : '';
+    return `<li class="album-item">
+      <span class="album-rank">${i + 1}</span>${albumImage(album)}
+      <div class="album-stats"><div class="album-caption">
+        <span class="album-name">${esc(title)}</span>${shown(n)}</div>${subtitle}
+        <div class="album-line" aria-hidden="true"><span style="width:${100 * n / top[0][1][metric]}%"></span></div>
+      </div>${years.length ? trackYears(info, id, metric) : ''}</li>`;
+  }).join('');
+  const rest = p.total[metric] - top.reduce((sum, [, v]) => sum + v[metric], 0);
+  const more = rest > 0 ? `<div class="album-rest">Altri ${noun}${shown(rest)}</div>` : '';
+  const tools = table(
+    'artista_' + noun,
+    [songs ? 'Brano' : 'Album', ...metrics, 'Quota', ...(songs ? ['URI del brano · intero storico'] : [])],
+    rows, { wrap: [0], summary: 'Mostra dati', title: DATA.artists[state.profileArtist] + ' · ' + noun + ' · ' + metrics[metric] },
+  );
+  const list = bars ? `<ol class="album-list">${bars}</ol>${more}` : '<p class="empty">Nessun ascolto per questo indicatore.</p>';
+  return `<div class="card record-card ${songs ? 'record-songs' : 'record-albums'} ${years.length ? 'with-years' : ''} ${years.length > 12 ? 'many-years' : ''}" style="--years:${years.length}">
+    <div class="record-head"><h3>${entityIcon(entity)}${songs ? 'Brani' : 'Album'} più ascoltati</h3>${heading}</div>
+    ${list}${tools}</div>`;
+}
+
 function setupProfileSearch(id) {
   const input = $('profileQuery'),
     list = $('profileSuggestions'),
@@ -265,10 +330,10 @@ function renderArtistProfile(a) {
           timeCard +
           companion +
           '</div><section class="profile-distribution" aria-label="Brani e album più ascoltati">' +
-          controls(choose('profileMetric', 'Distribuzione per', metricOptions, state.profileMetric)) +
+          controls('<strong class="record-artist">' + esc(name) + '</strong>' + choose('profileMetric', 'Distribuzione per', metricOptions, state.profileMetric)) +
           '<div class="grid">' +
-          profileDistribution(p.tracks, 1, state.profileMetric, p.total) +
-          profileDistribution(p.albums, 2, state.profileMetric, p.total) +
+          profileDistribution(p, 1, state.profileMetric, a) +
+          profileDistribution(p, 2, state.profileMetric, a) +
           '</div></section>'
         : empty('Nessuna riproduzione di questo artista nel periodo.')) +
       card(whole ? 'Intero storico' : 'Periodo e intero storico', details, true),

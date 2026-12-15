@@ -14,11 +14,13 @@ Il preparatore elimina, per impostazione predefinita, solo duplicati identici in
 
 | Entità | Identificazione | Conseguenze |
 | --- | --- | --- |
-| Brano | URI Spotify esatto | Versioni con URI diversi sono conteggiate separatamente, anche quando titolo e artista coincidono |
-| Artista | Nome esatto dell’artista dell’album | Omonimie e cambi di nome possono influenzare i conteggi. Collaboratori e featuring non vengono identificati separatamente |
+| Brano | URI unico o gruppo di URI compatibili | Si confrontano titolo normalizzato, artista dell’album, insieme dei nomi accreditati, versione e stime affidabili della durata |
+| Artista | Nome esatto dell’artista dell’album | Omonimie e cambi di nome possono influenzare i conteggi. Gli ospiti servono a distinguere i brani e non ricevono duplicati degli ascolti |
 | Album | Coppia formata da artista e titolo dell’album | Album omonimi di artisti diversi rimangono separati. Edizioni dello stesso artista con lo stesso titolo possono essere accorpate |
 
-Se uno stesso URI ha più etichette nello storico, viene visualizzata l’ultima disponibile anche nelle analisi di periodi precedenti. Metadati assenti ricevono un’etichetta di indisponibilità e possono confluire nello stesso gruppo. I dati vengono elaborati localmente senza arricchimenti esterni. La chiave continua a essere l’URI. La classificazione per artista e album usa i metadati di ciascun evento, anche quando il titolo visualizzato è quello più recente. Per un brano nuovo conta l’artista della prima riga in ordine cronologico. A parità di timestamp si conserva l’ordine di lettura.
+Uno stesso URI resta un solo brano con l’ultima etichetta dello storico. Per confrontare URI diversi si ignorano nel titolo maiuscole, accenti, punteggiatura, apostrofi, parentesi e spazi. Restano le parole tra parentesi. L’artista dell’album e tutti i nomi accreditati devono coincidere esattamente. Si mostra la grafia dell’URI più riprodotto nello storico. Una differenza fra versioni o fra durate attendibili distanti oltre 3 secondi separa le edizioni. La [guida all’identità dei brani](IDENTITA_BRANI.md) descrive i casi con informazioni mancanti, i controlli e il registro CSV.
+
+Le statistiche per artista e album usano i metadati di ciascun evento. Per un brano nuovo conta l’artista della prima riga del gruppo in ordine cronologico. A parità di timestamp si conserva l’ordine di lettura.
 
 ### Date, fuso orario e copertura
 
@@ -76,6 +78,12 @@ Il grafico per fasce usa gli intervalli in secondi `(0,30]`, `(30,60)`, `[60,120
 
 L’istogramma dettagliato usa intervalli di 15 secondi, includendo il limite sinistro ed escludendo quello destro.
 
+### Sessioni di ascolto
+
+L’identificativo di sessione viene assegnato sull’intero archivio ordinato, con la regola descritta in **Artisti nelle stesse sessioni**. Il filtro conserva le sessioni con almeno un evento incluso e somma solo gli eventi del periodo. Una sessione che prosegue prima o dopo il filtro è conteggiata una sola volta. La nota compare soltanto se almeno una sessione si estende oltre le date selezionate.
+
+Per ogni sessione si contano gli eventi e si sommano le loro durate in minuti. Il tempo ascoltato esclude le pause e può includere eventi sovrapposti. Per minuti e riproduzioni sono disponibili media, mediana, 25°, 75°, 90° e 95° percentile, minimo e massimo. I percentili seguono l’interpolazione usata per le durate. Le riproduzioni mediane per sessione si ottengono ordinando i conteggi delle riproduzioni nelle singole sessioni e prendendo il valore centrale, oppure la media dei due centrali quando il numero di sessioni è pari. La soglia di pausa è sempre di 30 minuti. Queste stime descrivono sequenze temporali. Non identificano attività, intenzioni o gruppi di comportamento.
+
 ## Nel tempo
 
 ### Aggregazione e media giornaliera
@@ -110,12 +118,6 @@ La mappa **Ascolti per giorno e ora** raggruppa le riproduzioni per giorno della
 
 **Giorni della settimana** usa lo stesso denominatore. **Ora del giorno** divide invece la somma per fascia oraria per il numero di giorni di calendario selezionati.
 
-### Sessioni di ascolto
-
-L’identificativo di sessione viene assegnato sull’intero archivio ordinato, con la regola descritta in **Artisti nelle stesse sessioni**. Il filtro conserva le sessioni con almeno un evento incluso e somma solo gli eventi del periodo. Una sessione che prosegue prima o dopo il filtro è conteggiata una sola volta. La nota compare soltanto se almeno una sessione si estende oltre le date selezionate.
-
-Per ogni sessione si contano gli eventi e si sommano le loro durate in minuti. Il tempo ascoltato esclude le pause e può includere eventi sovrapposti. Per minuti e riproduzioni sono disponibili media, mediana, 25°, 75°, 90° e 95° percentile, minimo e massimo. I percentili seguono l’interpolazione usata per le durate. Le riproduzioni mediane per sessione si ottengono ordinando i conteggi delle riproduzioni nelle singole sessioni e prendendo il valore centrale, oppure la media dei due centrali quando il numero di sessioni è pari. La soglia di pausa è sempre di 30 minuti. Queste stime descrivono sequenze temporali. Non identificano attività, intenzioni o gruppi di comportamento.
-
 ## Diversità e scoperta
 
 ### Varietà e prime comparse
@@ -134,7 +136,7 @@ Se il filtro inizia a metà mese, gli ascolti precedenti al giorno iniziale rest
 
 ### Quota di riascolti
 
-Ogni evento successivo al primo dello stesso URI è un riascolto, anche quando il primo evento precede il periodo selezionato. La quota è `numero di riascolti / R`. Misura la parte delle riproduzioni dedicata a brani già comparsi nello storico. A parità di timestamp si conserva l’ordine originale degli eventi.
+Ogni evento successivo al primo dello stesso brano, anche su un altro URI del gruppo, è un riascolto, anche quando il primo evento precede il periodo selezionato. La quota è `numero di riascolti / R`. Misura la parte delle riproduzioni dedicata a brani già comparsi nello storico. A parità di timestamp si conserva l’ordine originale degli eventi.
 
 ### Distribuzione degli ascolti per brano
 
@@ -189,6 +191,8 @@ Se mancano ascolti dell’artista nella selezione, i conteggi sono zero. Le date
 Il grafico **Tempo di ascolto** ripartisce le ore dell’artista per anno, trimestre, mese, settimana o giorno, secondo l’aggregazione scelta. La vista iniziale usa gli anni. Si applica sempre il periodo generale, includendo con valore zero gli intervalli senza ascolti. Le settimane vanno da lunedì a domenica e sono etichettate con la data del lunedì. Negli intervalli iniziali e finali contano soltanto i giorni inclusi nel filtro, anche quando il lunedì della settimana precede la selezione. La tabella **Mostra dati** e il CSV usano la stessa aggregazione del grafico.
 
 Per canzoni e album, la quota divide il valore della voce per il totale dello stesso artista e dello stesso indicatore nel periodo. La vista iniziale usa le riproduzioni. Il riepilogo mostra le prime cinque voci e accorpa le successive. La tabella e il CSV riportano l’intera distribuzione con peso positivo.
+
+Le barre orizzontali sono proporzionali al primo classificato della rispettiva lista. Le colonne annuali dei cinque brani condividono la stessa scala e compaiono solo se le date iniziale e finale appartengono ad anni diversi. In verde scuro sono evidenziati tutti gli anni a pari merito per il massimo del singolo brano. I periodi parziali contano solo per i giorni selezionati. Le etichette dei minuti sono arrotondate, i calcoli usano i millisecondi. La copertina e il sottotitolo seguono l’URI con più riproduzioni positive per l’artista nel periodo e, dentro quell’URI, l’album più riprodotto. A parità prevalgono tempo totale e ascolto più recente. La metrica scelta modifica i valori delle barre. Per ogni brano si sommano tutte le edizioni del gruppo ascoltate per quell’artista.
 
 ### Artisti nelle stesse sessioni
 

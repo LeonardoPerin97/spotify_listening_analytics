@@ -1,3 +1,59 @@
+function sessionVariety(items) {
+  const counts = items.map((item) => item.artistCount).sort((a, b) => a - b);
+  const total = items.length;
+  const singleArtist = counts.filter((n) => n === 1).length;
+  // Ogni sessione con una sola riproduzione ha per definizione un solo artista.
+  const onePlay = items.filter((item) => item.n === 1).length;
+  return {
+    total,
+    mean: total ? counts.reduce((sum, n) => sum + n, 0) / total : null,
+    median: quantile(counts, 0.5),
+    max: counts.at(-1) ?? null,
+    singleArtist,
+    multiplePlays: total - onePlay,
+    singleArtistMultiplePlays: singleArtist - onePlay,
+    distribution: groupSessions(items, 'artists'),
+  };
+}
+function sessionVarietyCard(a) {
+  const { items, cut } = sessionSummary(a);
+  const stats = sessionVariety(items);
+  const freq = stats.distribution;
+  const share = (label, n, total) => [
+    label,
+    pct(total ? n / total : null),
+    total ? fmt(n) + ' su ' + fmt(total) : 'Nessuna sessione con almeno due riproduzioni',
+  ];
+  const summary =
+    '<div class="session-variety"><div><h4>Artisti distinti per sessione</h4>' +
+    kpis([
+      ['Media', f2(stats.mean)],
+      ['Mediana', Number.isInteger(stats.median) ? fmt(stats.median) : f1(stats.median)],
+      ['Massimo', fmt(stats.max)],
+    ]) +
+    '</div><div><h4>Sessioni con un solo artista</h4>' +
+    kpis([
+      share('Su tutte le sessioni', stats.singleArtist, stats.total),
+      share('Da 2 riproduzioni in su', stats.singleArtistMultiplePlays, stats.multiplePlays),
+    ]) +
+    '</div></div>';
+  return {
+    html: card(
+      'Varietà all’interno delle sessioni',
+      summary +
+        plotBox('sessionArtistDistribution') +
+        dataTable(
+          'distribuzione_artisti_sessione',
+          ['Artisti distinti per sessione', 'Sessioni', 'Quota'],
+          freq.labels.map((label, i) => [label, fmt(freq.counts[i]), freq.shares[i]]),
+          'Artisti distinti per sessione',
+        ),
+      true,
+      cut ? 'Per le sessioni che superano i confini del periodo contano solo le riproduzioni incluse.' : '',
+    ),
+    draw: () => plotSessionFrequencies(freq, 'sessionArtistDistribution'),
+  };
+}
 function renderDiversity(a) {
   const je = state.jaccardEntity;
   const total = diversity(a.maps, a.total, a.repeat, a.lo, a.hi);
@@ -77,6 +133,7 @@ function renderDiversity(a) {
     'La percentuale indica quanti elementi sono in comune sul totale degli elementi distinti dei due anni.',
   );
   const quota = topShareCard(a);
+  const variety = sessionVarietyCard(a);
   const e = state.discoveryEntity,
     g = state.discoveryGrain,
     periods = entityPeriods(a, e, g);
@@ -219,9 +276,11 @@ function renderDiversity(a) {
         true,
       ) +
       details +
+      variety.html +
       similarity,
   );
   quota.draw();
+  variety.draw();
   bind('jaccardEntity', 'jaccardEntity', Number);
   if (years.length > 1) {
     renderPlot(
@@ -304,7 +363,6 @@ function renderDiversity(a) {
           visible.map((r) => r[0]),
           visible.map((r) => r[1]),
           'Brani',
-          colors[1],
         ),
         hovertemplate: '%{x} riproduzioni · %{y:,.0f} brani<extra></extra>',
       },
@@ -370,7 +428,7 @@ function topShareCard(a) {
         labelValue(value(v, m), m),
         pct(v[m] / periods[i].total[m]),
         ...displayVec(v).filter((_, k) => k !== m),
-        ...(e === 1 ? [DATA.tracks[id][0]] : []),
+        ...(e === 1 ? [trackCodes(id)] : []),
       ]);
     }),
   );
@@ -384,7 +442,7 @@ function topShareCard(a) {
       unit,
       'Quota',
       ...metrics.filter((_, i) => i !== m),
-      ...(e === 1 ? ['URI brano'] : []),
+      ...(e === 1 ? ['URI del brano · intero storico'] : []),
     ],
     rows,
     {

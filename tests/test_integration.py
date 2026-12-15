@@ -9,8 +9,8 @@ import sys
 import tempfile
 import unittest
 
-from build_dashboard import load_data
-from history_schema import FIELDS, publish
+from spotify_analytics.build_dashboard import load_data
+from spotify_analytics.history_schema import FIELDS, publish
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,8 +25,9 @@ class Integration(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name) / 'progetto con spazi'
         self.root.mkdir()
-        for src in ROOT.glob('*.py'):
-            shutil.copy(src, self.root)
+        shutil.copy(ROOT / 'run_pipeline.py', self.root)
+        shutil.copytree(ROOT / 'spotify_analytics', self.root / 'spotify_analytics',
+                        ignore=shutil.ignore_patterns('__pycache__'))
         shutil.copytree(ROOT / 'analytics_assets', self.root / 'analytics_assets')
         self.raw = self.root / 'data/raw'
         self.raw.mkdir(parents=True)
@@ -135,3 +136,32 @@ class Integration(unittest.TestCase):
             db.execute('CREATE TABLE streaming_history (ts TEXT)')
         with self.assertRaises((ValueError, sqlite3.Error)):
             load_data(path, 'UTC')
+
+    def test_editions_credits_cache_and_audio_only(self):
+        other = 'spotify:track:other'
+        def play(n, ms, uri):
+            return dict(event(ms, f'2024-01-01T12:{n:02}:00Z'), spotify_track_uri=uri,
+                        reason_end='trackdone', skipped=False)
+        main = 'spotify:track:demo'
+        self.audio.write_text(json.dumps([play(0, 60000, main), play(2, 60000, main),
+                                          play(4, 70000, other), play(4, 70000, other),
+                                          dict(play(6, 70000, other), skipped=True)]))
+        video = self.raw / 'Streaming_History_Video_0.json'
+        video.write_text(json.dumps([play(8, 70000, other)]))
+        self.assertIn('crediti mancanti: 2', self.execute())
+        durations = json.loads((self.processed / 'durate_brani.json').read_text())
+        self.assertEqual(durations['ms'], {main: 60000})
+        credits = self.processed / 'crediti_brani.json'
+        credits.write_text(json.dumps({main: ['A', 'B'], other: ['B', 'A']}))
+        self.assertIn('2 · Brani distinti: 1', self.execute())
+        self.assertIn('Dashboard aggiornata', self.execute())
+        audit = self.report.with_name('identita_brani.csv')
+        audit.unlink()
+        self.execute()
+        self.assertTrue(audit.is_file())
+        previous = self.snapshot()
+        credits.write_text('[]')
+        self.execute(ok=False)
+        self.assertEqual(previous, self.snapshot())
+        credits.unlink()
+        self.assertIn('2 · Brani distinti: 2', self.execute())

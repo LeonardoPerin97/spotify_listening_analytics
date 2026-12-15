@@ -5,16 +5,18 @@ Installazione (Python >= 3.9):
     python -m pip install -r requirements.txt
 
 Esecuzione dalla cartella del progetto:
-    python build_dashboard.py  # CSV se presente, altrimenti SQLite
-    python build_dashboard.py "data/processed/streaming_history_musicale.csv"
-    python build_dashboard.py "data/processed/streaming_history_musicale.sqlite3"
-    python build_dashboard.py "altro.sqlite3" --output "reports/spotify_dashboard.html"
+    python -m spotify_analytics.build_dashboard  # CSV se presente, altrimenti SQLite
+    python -m spotify_analytics.build_dashboard "data/processed/streaming_history_musicale.csv"
+    python -m spotify_analytics.build_dashboard "data/processed/streaming_history_musicale.sqlite3"
+    python -m spotify_analytics.build_dashboard "altro.sqlite3" --output "reports/spotify_dashboard.html"
 
 CSV e SQLite sono letti senza modificarli. Il report include dati e libreria grafica
 Plotly: una volta generato funziona offline, anche senza Python o server.
 Non esporta IP, piattaforma o paese. I dati musicali restano comunque personali.
 """
 import argparse
+from . import album_covers
+from . import track_identity as identity
 import csv
 import json
 import sqlite3
@@ -23,8 +25,8 @@ from datetime import datetime, timedelta, timezone as utc_timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-ROOT = Path(__file__).resolve().parent
-from history_schema import FIELDS, valid_track
+ROOT = Path(__file__).resolve().parents[1]
+from .history_schema import FIELDS, valid_track
 import re
 import tempfile
 
@@ -78,12 +80,12 @@ def read_rows(path):
         raise ValueError('Formato non supportato: usa .csv, .sqlite3, .sqlite o .db.')
 
 
-def load_data(path, timezone):
+def load_data(path, timezone, audit=None):
     """Valida gli eventi e costruisce lo stesso payload per entrambi i formati.
 
     Ogni evento diventa [indice giorno, ora locale, millisecondi, id brano,
-    id artista, id album, id sessione stimata]. Gli ID interi sono soltanto indici interni al report.
-    Brani: URI; artisti: nome esatto; album: coppia (artista, titolo album).
+    id artista, id album, id sessione stimata, indice edizione facoltativo].
+    Brani: vedi track_identity.py; artisti: nome esatto; album: coppia (artista, titolo album).
     Il nome più recente associato a un URI è usato come etichetta del brano.
     Non si aggregano o rimuovono eventi, nemmeno se sembrano identici.
     """
@@ -146,8 +148,10 @@ def load_data(path, timezone):
         li = get_id((artist, album), album_ids, albums, [album, artist])
         events.append([(day - first_day).days, local.hour, ms, ti, ai, li, session_id])
         total_ms += ms
+    credits, durations = identity.read_evidence(Path(path), ROOT / 'data/processed')
+    grouped = identity.group_tracks(tracks, events, albums, credits, durations, audit)
     return dict(first=first_day.isoformat(), last=last_day.isoformat(), zone=timezone,
-                artists=artists, tracks=tracks, albums=albums, events=events,
+                artists=artists, albums=albums, events=events, **grouped,
                 totalMs=total_ms, sessionCounts=sessions)
 
 
@@ -162,6 +166,10 @@ def build_report(data, output):
     """Incorpora CSS, JavaScript, Plotly e dati in un unico HTML portatile."""
     from plotly.offline import get_plotlyjs
 
+    covers = album_covers.embedded(ROOT / 'data/covers', data['albums'])
+    if covers:
+        data = dict(data, covers=covers)
+        print(f"Copertine incorporate: {len(covers)}")
     assets = ROOT / 'analytics_assets'
     template = (assets / 'dashboard.html').read_text(encoding='utf-8')
     # Ignora il vecchio dashboard.js se si aggiorna una cartella esistente.
@@ -192,22 +200,38 @@ def main():
     parser.add_argument('input', type=Path, nargs='?', help='CSV pulito o SQLite; se omesso, cerca prima il CSV in data/processed')
     parser.add_argument('--output', type=Path, default=ROOT / 'reports' / 'spotify_dashboard.html')
     parser.add_argument('--timezone', default='Europe/Rome', help='Fuso IANA, es. Europe/Rome')
+    parser.add_argument('--audit', type=Path, help='Registro CSV delle edizioni e dei gruppi')
     parser.add_argument('--staged', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     source = args.input if args.input is not None else default_input()
     # Non ripiegare su SQLite se un CSV presente è malformato: segnala l’errore.
     if source.resolve() == args.output.resolve():
         parser.error('Input e output devono essere file diversi.')
+    if args.audit and args.audit.resolve() in (source.resolve(), args.output.resolve()):
+        parser.error('Registro, sorgente e dashboard devono avere percorsi diversi.')
+    audit = [] if args.audit else None
     try:
-        data = load_data(source, args.timezone)
+        data = load_data(source, args.timezone, audit)
     except (ValueError, OSError, sqlite3.Error, csv.Error, KeyError) as exc:
         parser.exit(2, f'Errore input: {exc}\n')
     if not args.staged:
         print(f'Sorgente: {source.resolve()}')
     try:
+        if args.audit:
+            args.audit.parent.mkdir(parents=True, exist_ok=True)
+            identity.write_audit(args.audit, audit)
         build_report(data, args.output)
     except (OSError, ValueError, ImportError) as exc:
         parser.exit(2, f'Generazione HTML interrotta. {exc}\n')
+    info = data['identity']
+    print(f"URI originali: {info['uris']} · Brani distinti: {len(data['tracks'])} · "
+          f"Gruppi con più URI: {len(data['trackUris'])}")
+    if info['candidates']:
+        print(f"Crediti presenti per {info['candidates'] - info['missing']}/{info['candidates']} URI da confrontare.")
+        if info['missing']:
+            print(f"URI separati per crediti mancanti: {info['missing']}. Vedi docs/IDENTITA_BRANI.md.")
+        if not info['hasDurations']:
+            print("Stime delle durate assenti o riferite ad altri dati. Controllo delle durate disattivato.")
     print(f"Record: {len(data['events']):,}; minuti: {data['totalMs']/60000:,.2f}")
     print(f"Periodo locale: {data['first']} – {data['last']} ({data['zone']})")
     if not args.staged:

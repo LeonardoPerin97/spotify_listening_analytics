@@ -22,9 +22,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         (folder / 'Streaming_History_Audio_demo.json').write_text(json.dumps(rows))
-        subprocess.run([sys.executable, root / 'prepare_history.py', folder, '--output', folder], check=True)
-        subprocess.run([sys.executable, root / 'build_dashboard.py', folder / 'streaming_history_musicale.csv',
-                        '--output', result], check=True)
+        subprocess.run([sys.executable, '-m', 'spotify_analytics.prepare_history', folder, '--output', folder], cwd=root, check=True)
+        subprocess.run([sys.executable, '-m', 'spotify_analytics.build_dashboard', folder / 'streaming_history_musicale.csv',
+                        '--output', result], cwd=root, check=True)
 
 
 if __name__ == '__main__':

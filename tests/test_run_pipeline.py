@@ -8,7 +8,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-import run_pipeline as pipeline
+from spotify_analytics import pipeline
 
 
 class TestPipeline(unittest.TestCase):
@@ -24,7 +24,8 @@ class TestPipeline(unittest.TestCase):
         self.reports.mkdir()
         self.report = self.reports / 'spotify_dashboard.html'
         self.source = self.processed / 'streaming_history_musicale.csv'
-        for name in ['prepare_history.py', 'build_dashboard.py', 'analytics_assets/dashboard.html',
+        for name in ['spotify_analytics/prepare_history.py', 'spotify_analytics/build_dashboard.py',
+                     'analytics_assets/dashboard.html',
                      'analytics_assets/dashboard.css', 'analytics_assets/dashboard.js']:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -36,11 +37,12 @@ class TestPipeline(unittest.TestCase):
 
     def execute_stage(self, command, **options):
         self.assertEqual(options, {'cwd':self.root, 'check':True})
-        if Path(command[1]).name == 'prepare_history.py':
+        if command[2] == 'spotify_analytics.prepare_history':
             (Path(command[command.index('--output') + 1]) / self.source.name).write_text('dati elaborati')
         else:
             output = Path(command[command.index('--output') + 1])
             output.write_text('<html>dashboard di prova</html>')
+            Path(command[command.index('--audit') + 1]).write_text('registro di prova')
         return subprocess.CompletedProcess(command, 0)
 
     def run_pipeline(self, **options):
@@ -67,8 +69,8 @@ class TestPipeline(unittest.TestCase):
     def test_first_run_prepares_and_builds(self):
         self.add_raw()
         self.run_pipeline()
-        self.assertEqual([Path(call.args[0][1]).name for call in self.process.call_args_list],
-                         ['prepare_history.py', 'build_dashboard.py'])
+        self.assertEqual([call.args[0][2] for call in self.process.call_args_list],
+                         ['spotify_analytics.prepare_history', 'spotify_analytics.build_dashboard'])
         self.assertTrue(self.report.is_file())
         self.process.reset_mock()
         self.run_pipeline()
@@ -95,7 +97,7 @@ class TestPipeline(unittest.TestCase):
         (self.root / 'analytics_assets/dashboard.css').write_text('nuovo stile')
         self.run_pipeline()
         self.assertEqual(self.process.call_count, 1)
-        self.assertEqual(Path(self.process.call_args.args[0][1]).name, 'build_dashboard.py')
+        self.assertEqual(self.process.call_args.args[0][2], 'spotify_analytics.build_dashboard')
 
     def test_manual_csv_change_only_builds_dashboard(self):
         self.make_ready()
@@ -120,7 +122,7 @@ class TestPipeline(unittest.TestCase):
         self.add_raw('Streaming_History_Audio_2025.json')
 
         def fail_build(command, **options):
-            if Path(command[1]).name == 'build_dashboard.py':
+            if command[2] == 'spotify_analytics.build_dashboard':
                 Path(command[command.index('--output') + 1]).write_text('scrittura interrotta')
                 raise subprocess.CalledProcessError(1, command)
             return self.execute_stage(command, **options)
@@ -134,7 +136,7 @@ class TestPipeline(unittest.TestCase):
         self.process.side_effect = self.execute_stage
         self.run_pipeline()
         self.assertEqual(self.process.call_count, 2)
-        self.assertEqual(Path(self.process.call_args.args[0][1]).name, 'build_dashboard.py')
+        self.assertEqual(self.process.call_args.args[0][2], 'spotify_analytics.build_dashboard')
 
     def test_force_updates_every_stage(self):
         self.make_ready()

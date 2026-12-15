@@ -30,3 +30,6 @@ Thumbs.db
 # Report personalizzati fuori da reports/
 *.html
 !analytics_assets/dashboard.html
+
+# Miniature e indice personali
+/data/covers/

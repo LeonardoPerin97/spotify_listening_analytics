@@ -6,11 +6,20 @@ La pipeline usa file locali e costruisce una pagina autonoma. Chi apre l’HTML 
 
 | Modulo | Ingresso | Responsabilità | Uscita |
 | --- | --- | --- | --- |
-| `run_pipeline.py` | Cartella JSON, ZIP esplicito o dati già elaborati | Blocco, firme, scelta delle fasi, recupero, apertura | Report personale e stato locale |
-| `history_schema.py` | File e chiavi | Campi condivisi, verifica dell’URI, SHA-256 e sostituzioni | Contratto comune alle altre fasi |
-| `prepare_history.py` | Record Spotify completi | Classificazione, confronti, deduplicazione, integrità | CSV, SQLite e diagnostica JSON |
-| `build_dashboard.py` | CSV o SQLite e fuso IANA | Validazione, ordinamento, dizionari, sessioni e pagina | HTML |
+| `run_pipeline.py` | Argomenti da terminale | Avvia la funzione principale del pacchetto | Esecuzione della pipeline |
+| `spotify_analytics/pipeline.py` | Cartella JSON, ZIP esplicito o dati già elaborati | Blocco, firme, scelta delle fasi, recupero, apertura | Report personale e stato locale |
+| `spotify_analytics/track_identity.py` | Eventi, crediti locali e stime delle durate | [Riconoscimento dei brani](IDENTITA_BRANI.md) | Indici dei gruppi e registro CSV |
+| `spotify_analytics/history_schema.py` | File e chiavi | Campi condivisi, verifica dell’URI, SHA-256 e sostituzioni | Contratto comune alle altre fasi |
+| `spotify_analytics/prepare_history.py` | Record Spotify completi | Classificazione, confronti, deduplicazione, integrità | CSV, SQLite, stime delle durate e diagnostica JSON |
+| `spotify_analytics/album_covers.py` | Titoli e artisti dal CSV o da SQLite | Ricerca facoltativa, normalizzazione e riuso delle miniature | Indice JSON, WebP e CSV dei mancanti |
+| `spotify_analytics/build_dashboard.py` | CSV o SQLite e fuso IANA | Validazione, ordinamento, dizionari, sessioni e pagina | HTML |
 | `analytics_assets/` | Dati incorporati | Calcoli nel browser, interazione ed esportazione | Viste e download locali |
+
+## Miniature offline
+
+L’opzione `--covers` attiva la ricerca per artista e titolo fra i gruppi di pubblicazioni di MusicBrainz. Le richieste di ricerca partono a distanza di almeno 1,1 secondi. Una corrispondenza univoca, dopo aver normalizzato Unicode, spazi, apostrofi e maiuscole, permette di chiedere il fronte da 250 pixel al Cover Art Archive. Le risposte sono limitate a 2 MB. Pillow verifica il formato e produce miniature WebP.
+
+La chiave su disco è lo SHA-256 della coppia esatta artista e titolo, serializzata in JSON. La pipeline include le impronte delle miniature nel controllo di aggiornamento. Il generatore associa le immagini agli indici album correnti e incorpora solo quelle dello storico in uso in `DATA.covers`. L’HTML non contatta servizi esterni.
 
 ## Prima dell’importazione
 
@@ -27,7 +36,7 @@ La preparazione con zero righe musicali positive si arresta prima della pubblica
 | `ts` | Testo ISO 8601 con offset o Z | Fine dell’evento. Ordinamento sull’istante UTC. |
 | `ms_played` | Intero positivo | Conservato in millisecondi fino al calcolo di minuti e ore. |
 | `spotify_track_uri` | Testo | Prefisso `spotify:track:` con identificativo contenente almeno un carattere diverso da uno spazio. |
-| `master_metadata_track_name` | Testo o nullo | Titolo più recente associato all’URI. |
+| `master_metadata_track_name` | Testo o nullo | Titolo registrato nell’evento. |
 | `master_metadata_album_artist_name` | Testo o nullo | Nome dell’artista usato per il raggruppamento. |
 | `master_metadata_album_album_name` | Testo o nullo | Titolo dell’album, associato al nome dell’artista. |
 
@@ -51,7 +60,9 @@ Il CSV legge le colonne per nome e rifiuta intestazioni duplicate e righe di lun
 | Mancano i JSON | Riuso del CSV, altrimenti SQLite. Se resta solo l’HTML, apertura con avviso, salvo richiesta di rigenerazione forzata. |
 | Input esplicito inesistente o privo di file riconosciuti | Errore. |
 | Variazione di sorgente, asset, generatore, fuso, versione Python, Plotly o pacchetto tzdata | Rigenerazione dell’HTML quando esiste una sorgente. |
-| Tutto invariato | Controllo dell’impronta dell’HTML e apertura senza ricalcolo. |
+| Modifica, aggiunta o rimozione di `crediti_brani.json` | Rigenerazione del registro e della pagina. |
+| Modifica del modulo di riconoscimento o perdita delle stime già generate | Nuova preparazione se sono presenti gli originali. Se si dispone dei soli dati elaborati si controlla l’impronta della sorgente prima di usare le stime. |
+| Tutto invariato | Verifica delle impronte dell’HTML e del registro CSV e apertura senza ricalcolo. |
 
 I processi usano lo stesso interprete Python. La pipeline prepara una nuova generazione in cartelle temporanee, conserva gli elaborati di origine incerta in `precedenti_*` e sostituisce le destinazioni solo a generazione riuscita. `publish` salva le versioni correnti prima di ogni sostituzione e, se un’operazione fallisce, ripristina in ordine inverso quelle già sostituite. L’operazione è atomica sul singolo file. Uno spegnimento o una terminazione forzata durante più sostituzioni può impedire il ripristino automatico. In quel caso verifica i file e rilancia con `--force` usando gli originali.
 
@@ -64,9 +75,16 @@ I due script invocati separatamente aggiornano solo i propri risultati. Il lanci
 | Elemento | Contenuto |
 | --- | --- |
 | `artists[id]` | Nome esatto |
-| `tracks[id]` | URI, ultimo titolo e ultimo artista associati al brano |
+| `tracks[id]` | URI con più riproduzioni nello storico, titolo e artista del gruppo. La scelta della miniatura avviene separatamente. |
+| `trackUris[id]` | Solo per gruppi con più URI, lista dei codici in ordine di prima occorrenza |
+| `trackDetails[id]` | Qualifica visibile in caso di omonimia, per esempio un ospite |
+| `identity` | Numero di URI, candidati, crediti mancanti, conflitti di durata e disponibilità del file di stime |
 | `albums[id]` | Titolo album e artista |
-| `events[i]` | Giorno da zero, ora locale, millisecondi, ID brano, ID artista, ID album, ID sessione a 30 minuti |
+| `events[i]` | Giorno da zero, ora locale, millisecondi, ID brano, ID artista, ID album, ID sessione a 30 minuti. Solo per i gruppi con più URI segue l’indice di edizione in `trackUris[id]` |
+
+Nel pacchetto `spotify_analytics`, `title_key` crea una chiave per confrontare i titoli. Le etichette originali restano nel registro. Gli URI in `trackUris[id]` mantengono l’ordine di prima occorrenza anche se l’URI scelto per il titolo è in un’altra posizione.
+
+Prima di creare l’HTML, `group_tracks` riassegna l’indice del brano a ogni evento. Si mantengono ordine e molteplicità delle righe, quindi i calcoli nel browser usano la stessa identità anche nelle prime comparse e nei filtri. `trackBreakdown` legge l’indice di edizione per scegliere la copertina. Il registro generato con `--audit` contiene una riga per URI. La pipeline lo pubblica insieme alla pagina e allo stato.
 
 Il calcolo delle sessioni usa timestamp UTC e durate originali. Dal solo giorno e ora del report non è possibile assegnare nuovi ID a una soglia arbitraria. Per modificare la soglia aggiorna `load_data`, rigenera dai dati puliti e verifica `profileStats`, `sessionSummary`, note e test.
 
@@ -80,8 +98,8 @@ Il calcolo delle sessioni usa timestamp UTC e durate originali. Dal solo giorno 
 | `dashboard.css` | Colori, griglie, controlli, tabelle e regole per larghezza. |
 | `00_data.js` | Calendario, indici, vettori, `analyse`, `entityPeriods`, classifiche, diversità e statistiche degli artisti. |
 | `10_ui.js` | Componenti, assi e formati, scorrimento delle righe, registro delle tabelle, CSV e PNG. |
-| `20_overview.js` | Panoramica, durate, serie e medie mobili simultanee con `moving`. |
-| `25_habits.js` | Mappa, orari, `streaks` e `sessionSummary`. |
+| `20_overview.js` | Panoramica, durate, statistiche delle sessioni con `sessionSummary`, serie e medie mobili simultanee con `moving`. |
+| `25_habits.js` | Mappa, orari e giorni consecutivi con `streaks`. |
 | `30_diversity.js` | Varietà, riascolti, `topPeriods`, quota Top 10 e somiglianza tra anni. |
 | `40_rankings.js` | Classifiche del periodo, barre, quote e immagini esportabili. |
 | `50_patterns.js` | Grafico di intensità e costanza settimanale con minuti e giorni di ascolto in tabella. |

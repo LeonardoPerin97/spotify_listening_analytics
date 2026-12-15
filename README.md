@@ -2,7 +2,13 @@
 
 Esplora la tua cronologia estesa di Spotify in una pagina interattiva che funziona offline. Python prepara l’archivio e genera il file. Per consultarlo basta un browser recente.
 
-## Avvio
+## Aprire la dashboard
+
+Estrai lo ZIP in una cartella nuova. Apri **reports/spotify_dashboard.html** con un doppio clic. La pagina è pronta e funziona offline.
+
+Questo archivio personale comprende i JSON originali, i dati elaborati, le copertine disponibili e il registro delle edizioni. Tienilo privato. Se il tuo progetto locale ha altre copertine, puoi conservarle nella cartella `data/covers/`. Il collegamento a GitHub rimane nella cartella originale.
+
+## Rigenerare la dashboard con Python (facoltativo)
 
 Se hai già il file **spotify_dashboard.html**, aprilo direttamente nel browser. Per rigenerarlo, estrai il progetto ed esegui i comandi dalla cartella che contiene `run_pipeline.py`.
 
@@ -42,13 +48,58 @@ python tests/make_demo.py
 
 Apri `reports/demo.html`. I 361 eventi fittizi includono 324 riproduzioni oltre i 30 secondi (89,8%). La prova usa una cartella temporanea e lascia invariato il report personale.
 
+## Come vengono contati i brani
+
+La stessa canzone può avere URI diversi come singolo e come traccia di un album. La dashboard confronta i titoli ignorando maiuscole, accenti, punteggiatura, apostrofi, parentesi e spazi. Conserva le parole tra parentesi. Per esempio, “Luce (Live)” e “Luce - Live” possono coincidere, mentre “Luce” rimane distinta.
+
+Per unire le edizioni devono coincidere anche l’artista dell’album e i nomi degli artisti accreditati. Restano attivi i controlli sulla versione e sulle durate. La grafia mostrata proviene dall’URI più riprodotto nell’intero storico. I conteggi per album e artista usano gli eventi originali.
+
+**Per attivare il confronto tra URI diversi** conserva il file personale `data/processed/crediti_brani.json` nella cartella indicata. I sorgenti pubblici lo escludono. Se mancano i crediti, gli URI interessati restano separati. Esegui `python run_pipeline.py` e apri `reports/identita_brani.csv` per controllare i gruppi. La pipeline aggiorna le stime delle durate dai JSON originali e non scarica i crediti.
+
+La [guida al riconoscimento dei brani](docs/IDENTITA_BRANI.md) spiega come leggere il registro, aggiungere nuovi crediti e verificare le separazioni.
+
+## Copertine nella scheda artista
+
+Apri **Artisti → Scheda artista**. Ogni brano mostra la copertina e il titolo dell’album. Se le date selezionate comprendono più anni, trovi anche gli ascolti anno per anno. La barra orizzontale confronta il totale con la prima posizione della stessa classifica. Il verde scuro evidenzia l’anno migliore di ogni brano. Il filtro del periodo e **Distribuzione per** aggiornano anche i grafici annuali.
+
+Per ciascun brano si usa l’edizione con più riproduzioni nel periodo. A parità contano prima il tempo ascoltato e poi la riproduzione più recente. La scelta resta la stessa passando da riproduzioni a minuti.
+
+La dashboard è autonoma. Il comando abituale `python run_pipeline.py` incorpora le miniature già disponibili e funziona senza Internet. Se manca un’immagine, compare un’icona a forma di disco.
+
+### Primo download
+
+Dopo aver aggiornato il progetto esegui questi comandi nella cartella che contiene `run_pipeline.py`. Il secondo cerca le copertine dei 50 album con più riproduzioni e apre la dashboard al termine.
+
+```powershell
+python -m pip install -r requirements.txt
+python run_pipeline.py --covers quick
+```
+
+| Obiettivo | Comando |
+| --- | --- |
+| Cercare gli album di un solo artista | `python run_pipeline.py --covers all --artist "Opeth"` |
+| Elaborare al massimo 100 album per volta | `python run_pipeline.py --covers all --limit 100` |
+| Scorrere tutto lo storico, dal più ascoltato | `python run_pipeline.py --covers all` |
+| Cercare i nuovi album e riprovare quelli senza immagine | `python run_pipeline.py --covers update` |
+
+Durante il download puoi premere **Ctrl+C** una volta. La pipeline conserva le miniature e passa alla generazione del report. Per riprendere esegui di nuovo `--covers all`. Salta le immagini presenti e le ricerche già concluse senza corrispondenze. Gli errori di rete sono riprovabili. Con uno storico ampio il primo download completo può richiedere diverse ore. Se hai già aperto una copia dell’HTML, ricaricala dopo la generazione.
+
+### Dati inviati e immagini mancanti
+
+Solo con `--covers` lo script invia artista e titolo dell’album a [MusicBrainz](https://musicbrainz.org/) e chiede la miniatura al [Cover Art Archive](https://coverartarchive.org/) tramite l’identificativo trovato. Date, durata, numero di ascolti e file Spotify restano sul computer. Non servono chiavi API. Una copertina può rappresentare un’edizione diversa. In caso di risultati ambigui o mancanti rimane l’icona.
+
+Le immagini in `data/covers/images/` sono WebP fino a 128 × 128 pixel. `covers.json` conserva l’indice delle ricerche. `missing_covers.csv` elenca gli album ancora scoperti nell’ultima selezione e il nome di file previsto. Per aggiungere una miniatura personale, salva un WebP di dimensioni analoghe e inferiore a 100 kB nella cartella delle immagini con il nome indicato, poi esegui `python run_pipeline.py`. Il report cresce con il numero delle immagini incorporate.
+
+La cartella `data/covers/` è esclusa da Git. Conserva il report personale e le copertine sul tuo computer. Pubblica solo i sorgenti.
+
+
 ## Come leggere la dashboard
 
 | Sezione | Cosa puoi fare |
 | --- | --- |
-| Panoramica | Consulta minuti, riproduzioni e giorni attivi, oltre alle tre schede dedicate ad artisti, brani e album distinti. Sotto le riproduzioni trovi numero e percentuale degli ascolti oltre 30 secondi. Apri un nome per vederne il profilo. |
+| Panoramica | Consulta minuti, riproduzioni e giorni attivi, oltre alle tre schede dedicate ad artisti, brani e album distinti. Sotto le riproduzioni trovi numero e percentuale degli ascolti oltre 30 secondi. Sotto le statistiche delle riproduzioni trovi durata e numero di ascolti per sessione. Apri un nome per vederne il profilo. |
 | Nel tempo | Scegli totale o media giornaliera. Confronta la serie giornaliera con le medie mobili a 7, 30 e 365 giorni sullo stesso grafico e consulta la media giornaliera per mese dell’anno. |
-| Abitudini | Esplora la media degli ascolti per giorno e ora, consulta le sequenze di giorni attivi e confronta media, mediana e percentili dei minuti e delle riproduzioni per sessione. |
+| Abitudini | Esplora la media degli ascolti per giorno e ora e consulta le sequenze di giorni attivi. |
 | Diversità | Esplora scoperte, riascolti, quota Top 10 e somiglianza tra anni. Apri il dettaglio della Top 10 per leggere le quote di ciascuna posizione. |
 | Classifiche | La classifica si aggiorna mentre modifichi Top N. Puoi confermare anche con Invio. |
 | Artisti | Cerca un artista, evidenzia un nome nel grafico temporale o esplora intensità e costanza settimanale. In Mostra dati trovi anche minuti totali e giorni di ascolto. Il confronto segue i primi tre finché non cambi la selezione a mano. |
@@ -57,9 +108,16 @@ Anno e mese si applicano subito. Per le date personalizzate usa **Applica** o In
 
 Le tabelle scorrono fino all’ultima riga senza cambi di pagina. I CSV analitici includono l’intera selezione, con date, fuso e intestazioni. Il PNG include titolo e periodo.
 
-## Aggiornare una versione precedente
+## Struttura del progetto
 
-Se hai già un progetto, conserva le cartelle dei dati e dei report. Aggiorna i sorgenti, compreso il nuovo modulo **history_schema.py**. Il vecchio **analytics_assets/dashboard.js** è stato suddiviso in file numerati. Il generatore ignora il vecchio file anche se è ancora presente. Prima di fare un commit verifica che i moduli nuovi siano tracciati.
+| Percorso | Contenuto |
+| --- | --- |
+| `run_pipeline.py` | Unico file Python nella radice. Avvia il programma. |
+| `spotify_analytics/` | Moduli Python per importazione, identità dei brani, copertine, generazione e aggiornamento |
+| `analytics_assets/` | Modello HTML, stili e interfaccia JavaScript |
+| `data/` | JSON originali, dati elaborati, crediti locali e copertine |
+| `reports/` | Dashboard e registro delle edizioni |
+| `docs/` e `tests/` | Guide e controlli automatici |
 
 ## Comandi facoltativi
 
@@ -69,16 +127,16 @@ Se hai già un progetto, conserva le cartelle dei dati e dei report. Aggiorna i 
 | Rielaborare anche a parità di input | `python run_pipeline.py --force` |
 | Usare UTC per tutte le date | `python run_pipeline.py --timezone UTC` |
 | Partire da una cartella esterna | `python run_pipeline.py "percorso/cartella"` |
-| Preparare i dati separatamente | `python prepare_history.py "data/raw" --output "data/processed"` |
-| Generare dal database specificato | `python build_dashboard.py "data/processed/streaming_history_musicale.sqlite3" --output "reports/da_db.html"` |
+| Preparare i dati separatamente | `python -m spotify_analytics.prepare_history "data/raw" --output "data/processed"` |
+| Generare dal database specificato | `python -m spotify_analytics.build_dashboard "data/processed/streaming_history_musicale.sqlite3" --output "reports/da_db.html"` |
 
-Il lanciatore preferisce il CSV al database. Il preparatore diretto ammette `--keep-exact-duplicates`. Per conservare quella scelta usa poi `python build_dashboard.py`. Una nuova preparazione standard rimuoverà di nuovo i duplicati integrali. L’opzione `--output` è disponibile nei due script di fase.
+Il lanciatore preferisce il CSV al database. Il preparatore diretto ammette `--keep-exact-duplicates`. Per conservare quella scelta usa poi `python -m spotify_analytics.build_dashboard`. Una nuova preparazione standard rimuoverà di nuovo i duplicati integrali. L’opzione `--output` è disponibile nei due script di fase.
 
 ## Risultati e riservatezza
 
-In `data/processed/` trovi `streaming_history_musicale.csv`, `streaming_history_musicale.sqlite3` e `report_verifica.json`. Esamina i conteggi della diagnostica dopo ogni importazione. Se manca lo stato o cambia la sorgente, la pipeline conserva gli elaborati di origine incerta in una sottocartella `precedenti_*` prima di sostituirli. Una generazione fallita lascia disponibile l’ultima versione valida. Il solo HTML può essere riaperto anche senza sorgenti, ma in quel caso il lanciatore non può verificarne l’aggiornamento.
+In `data/processed/` trovi `streaming_history_musicale.csv`, `streaming_history_musicale.sqlite3`, `durate_brani.json` e `report_verifica.json`. Esamina i conteggi della diagnostica dopo ogni importazione. Se manca lo stato o cambia la sorgente, la pipeline conserva gli elaborati di origine incerta in una sottocartella `precedenti_*` prima di sostituirli. Una generazione fallita lascia disponibile l’ultima versione valida. Il solo HTML può essere riaperto anche senza sorgenti, ma in quel caso il lanciatore non può verificarne l’aggiornamento.
 
-**L’HTML personale contiene la cronologia incorporata.** Conserva localmente HTML, esportazioni, JSON, copie di sicurezza e database. Prima di pubblicare controlla `git status --short` e `git ls-files`. Le esclusioni Git non rimuovono file già versionati. Il pacchetto sorgente comprende soltanto codice, documentazione, test e cartelle vuote per i dati.
+**L’HTML personale contiene la cronologia incorporata.** Conserva localmente HTML, esportazioni, JSON, copie di sicurezza e database. Prima di pubblicare controlla `git status --short` e `git ls-files`. Le esclusioni Git non rimuovono file già versionati. Per pubblicare il progetto usa soltanto i sorgenti, la documentazione e i test.
 
 ## Guide
 

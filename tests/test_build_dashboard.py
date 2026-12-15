@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-import build_dashboard as dashboard
+from spotify_analytics import build_dashboard as dashboard
 
 
 class TestLoad(unittest.TestCase):

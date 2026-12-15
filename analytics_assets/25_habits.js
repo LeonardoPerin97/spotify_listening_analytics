@@ -1,42 +1,3 @@
-// Sessioni globali, contenuto calcolato unicamente sugli eventi nel filtro.
-function sessionSummary(a) {
-  if (a.sessionStats) return a.sessionStats;
-  const rows = DATA.events,
-    start = lowerBoundDay(rows, a.lo),
-    stop = lowerBoundDay(rows, a.hi + 1);
-  const items = [];
-  for (let i = start; i < stop; i++) {
-    const [day, , ms, , , , id] = rows[i];
-    if (items.at(-1)?.id !== id) items.push({ id, start: day, ms: 0, n: 0, cut: rows[i - 1]?.[6] === id });
-    const x = items.at(-1);
-    x.ms += ms;
-    x.n++;
-    x.end = day;
-  }
-  if (items.length && rows[stop]?.[6] === items.at(-1).id) items.at(-1).cut = true;
-  const mins = items.map((x) => x.ms / 60000).sort((a, b) => a - b),
-    counts = items.map((x) => x.n).sort((a, b) => a - b);
-  a.sessionStats = {
-    items,
-    cut: items.filter((i) => i.cut).length,
-    stats: [
-      ['Media', null],
-      ['Mediana', 0.5],
-      ['25° percentile', 0.25],
-      ['75° percentile', 0.75],
-      ['90° percentile', 0.9],
-      ['95° percentile', 0.95],
-      ['Minimo', 0],
-      ['Massimo', 1],
-    ].map(([label, p]) => [
-      label,
-      ...[mins, counts].map((values) =>
-        p == null ? values.reduce((sum, n) => sum + n, 0) / values.length : quantile(values, p),
-      ),
-    ]),
-  };
-  return a.sessionStats;
-}
 function streaks(a) {
   const list = [];
   let start = null;
@@ -65,8 +26,7 @@ function renderHabits(a) {
   const unit = metrics[m] + ' / giorno',
     hourLabels = hours.map((_, i) => String(i).padStart(2, '0'));
   const print = f2;
-  const activity = streaks(a),
-    s = sessionSummary(a);
+  const activity = streaks(a);
   const grid = card(
     'Ascolti per giorno e ora',
     controls(choose('habitsMetric', 'Indicatore', metricOptions, m)) +
@@ -110,7 +70,6 @@ function renderHabits(a) {
       activeDayCard(a.daily.filter((v) => v[0]).length, a.daily.length),
       ['Sequenza massima', fmt(activity[0]?.[2] || 0), 'giorni consecutivi'],
       ['Alla fine del periodo', fmt(activity.find((x) => x[1] === a.hi)?.[2] || 0), 'giorni consecutivi'],
-      ['Sessioni di ascolto', fmt(s.items.length), 'separate da una pausa di almeno 30 min'],
     ]) +
       table(
         'streak',
@@ -121,38 +80,7 @@ function renderHabits(a) {
     true,
     'Qui contano tutte le riproduzioni positive, indipendentemente dall’indicatore dei grafici.',
   );
-  const cutNote = s.cut
-    ? `<p class="note">${s.cut === 1 ? 'Una sessione si estende' : 'Due sessioni si estendono'} oltre le date selezionate. Contano solo le riproduzioni nel periodo.</p>`
-    : '';
-  const sessions = card(
-    'Minuti e riproduzioni per sessione',
-    cutNote +
-      table(
-        'statistiche_sessioni',
-        ['Statistica', 'Minuti ascoltati', 'Riproduzioni'],
-        s.stats.map(([name, time, n]) => [
-          name,
-          time < 0.005 ? '< 0,01' : f2(time),
-          Number.isInteger(n) ? fmt(n) : f2(n),
-        ]),
-        { title: 'Statistiche per sessione' },
-      ) +
-      dataTable(
-        'sessioni',
-        [
-          'Sessione',
-          'Primo giorno incluso',
-          'Ultimo giorno incluso',
-          'Riproduzioni',
-          'Minuti',
-          'In parte fuori periodo',
-        ],
-        s.items.map((x) => [x.id + 1, iso(x.start), iso(x.end), x.n, f2(x.ms / 60000), x.cut ? 'Sì' : 'No']),
-        'Sessioni di ascolto',
-      ),
-    true,
-  );
-  mount('<div class="grid">' + grid + marginal + continuous + sessions + '</div>');
+  mount('<div class="grid">' + grid + marginal + continuous + '</div>');
   bind('habitsMetric', 'habitsMetric', Number);
   const narrow = $('heat').clientWidth < 620;
   const hover = '%{z:' + metricHoverFormat(m, true) + '} ' + unit;
