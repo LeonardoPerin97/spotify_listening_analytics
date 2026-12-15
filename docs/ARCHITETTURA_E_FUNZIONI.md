@@ -18,9 +18,19 @@ La pipeline usa file locali e costruisce una pagina autonoma. Chi apre l’HTML 
 
 ## Miniature offline
 
-L’opzione `--covers` attiva la ricerca per artista e titolo fra i gruppi di pubblicazioni di MusicBrainz. Le richieste di ricerca partono a distanza di almeno 1,1 secondi. Una corrispondenza univoca, dopo aver normalizzato Unicode, spazi, apostrofi e maiuscole, permette di chiedere il fronte da 250 pixel al Cover Art Archive. Le risposte sono limitate a 2 MB. Pillow verifica il formato e produce miniature WebP.
+L’opzione `--covers` attiva la ricerca per artista e titolo fra i gruppi di pubblicazioni di MusicBrainz. Le richieste di ricerca partono a distanza di almeno 1,2 secondi. Una corrispondenza univoca, dopo aver normalizzato Unicode, spazi, apostrofi e maiuscole, permette di chiedere il fronte da 250 pixel al Cover Art Archive. Le risposte sono limitate a 2 MB. Pillow verifica il formato e produce miniature WebP.
 
 Per ogni album si verifica prima la miniatura del nome riconosciuto e poi quella delle grafie precedenti. La chiave su disco è lo SHA-256 della coppia esatta artista e titolo, serializzata in JSON. La pipeline include le impronte delle miniature nel controllo di aggiornamento. Il generatore associa le immagini agli indici album correnti e incorpora solo quelle dello storico in uso in `DATA.covers`. L’HTML non contatta servizi esterni.
+
+### Coda di download e ripresa
+
+Il modulo `album_covers.py` elabora al massimo due album contemporaneamente. MusicBrainz e Cover Art Archive hanno blocchi e tempi di attesa indipendenti. Ogni servizio riceve una sola richiesta alla volta. Gli intervalli minimi sono rispettivamente 1,2 e 0,5 secondi, il timeout delle operazioni di rete è 10 secondi. Il ritmo di MusicBrainz segue le [indicazioni del servizio](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting).
+
+`schedule` esclude le immagini presenti e, salvo aggiornamento esplicito, le ricerche concluse senza esito negli ultimi sette giorni. Per le voci precedenti senza data usa la data dell’indice. Applica la priorità e poi il limite. Quando il codice del gruppo di pubblicazioni è disponibile, il tentativo parte dal Cover Art Archive. Se manca il fronte del gruppo, restano disponibili i controlli sulle edizioni ufficiali.
+
+`process_queue` aggiorna l’indice ogni dieci esiti, tra i due passaggi e alla fine. Le risposte HTTP 408, 429, 500, 502, 503 e 504 e gli errori di rete danno luogo a un secondo passaggio sul lotto, se il servizio è disponibile. Le attese crescono con gli errori consecutivi dello stesso servizio e tengono conto di `Retry-After` espresso in secondi o come data HTTP. Una risposta valida riporta gradualmente il servizio alla frequenza ordinaria. Un 404 dal Cover Art Archive indica un’immagine assente.
+
+La sospensione scatta dopo sei errori temporanei consecutivi per servizio, su 403 o per una richiesta di attesa superiore a 60 secondi. La scadenza salvata viene rispettata anche al riavvio. I file delle immagini e gli indici vengono sostituiti atomicamente. La durata della ricerca dipende dal numero di edizioni, dalle risposte della rete e dal servizio. La pipeline non richiede ulteriori librerie.
 
 ## Prima dell’importazione
 

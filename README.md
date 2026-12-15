@@ -88,7 +88,23 @@ python run_pipeline.py --covers quick
 | Scorrere tutto lo storico, dal più ascoltato | `python run_pipeline.py --covers all` |
 | Cercare i nuovi album e riprovare quelli senza immagine | `python run_pipeline.py --covers update` |
 
-Durante il download puoi premere **Ctrl+C** una volta. La pipeline conserva le miniature e passa alla generazione del report. Per riprendere esegui di nuovo `--covers all`. Salta le immagini presenti e le ricerche già concluse senza corrispondenze. Gli errori di rete sono riprovabili. Con uno storico ampio il primo download completo può richiedere diverse ore. Se hai già aperto una copia dell’HTML, ricaricala dopo la generazione.
+### Se il download è lento o si interrompe
+
+Per procedere a lotti, esegui dalla radice del progetto
+
+```powershell
+python run_pipeline.py --covers all --limit 25
+```
+
+Ripeti lo stesso comando per il lotto successivo. Il limite si riferisce agli album distinti, quindi il numero di richieste può essere maggiore. Se ti interessano solo i primi 50 album usa `python run_pipeline.py --covers quick`. Per avviare subito la dashboard con le immagini già salvate usa `python run_pipeline.py`.
+
+- Le copertine già valide si conservano. La ricerca dà precedenza agli album mai tentati e poi a quelli provati meno di recente. Una ricerca senza corrispondenze viene ripetuta dopo sette giorni. Con `--covers update` puoi anticiparla. Se vuoi riprovare solo gli album di un artista aggiungi `--artist "Opeth"`.
+- Il programma può scaricare un’immagine mentre identifica un altro album. Attende almeno 1,2 secondi fra le richieste a MusicBrainz. Se conosce già il codice dell’album prova direttamente la copertina.
+- Gli errori temporanei passano in fondo al lotto per un solo tentativo aggiuntivo. Se il servizio rallenta, la pausa aumenta. Il terminale segnala le attese prolungate ogni dieci secondi.
+- Se un servizio risponde con 403, richiede più di 60 secondi di attesa o fallisce sei volte di seguito, viene sospeso per il resto dell’esecuzione. Le altre operazioni possibili proseguono. Rispetta il tempo indicato prima di ripetere il comando. L’orario di ripresa è conservato in `data/covers/pauses.json`.
+- Premi **Ctrl+C** una volta per concludere il download e passare alla dashboard. Le immagini sono scritte appena disponibili. Il programma aspetta la conclusione delle richieste in corso e salva l’indice. Se la pagina era già aperta, ricaricala.
+
+Per un archivio di migliaia di album la prima ricerca completa può richiedere ore. I comandi per le copertine sono facoltativi.
 
 ### Dati inviati e immagini mancanti
 

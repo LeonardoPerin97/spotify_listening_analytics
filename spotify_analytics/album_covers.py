@@ -12,6 +12,9 @@ from pathlib import Path
 import time
 import unicodedata
 from collections import Counter
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from email.utils import parsedate_to_datetime
+from threading import Event, Lock
 from http.client import HTTPException
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -130,70 +133,116 @@ def editions(payload, artist, album, mbid):
     return gid, list(choices[gid])[:3]
 
 
-class Client:
-    def __init__(self):
-        self.next_search = 0
-        self.mb_interval = 1.2
+def retry_seconds(headers):
+    """Retry-After può essere espresso in secondi o come data HTTP."""
+    value = str((headers or {}).get('Retry-After', '')).strip()
+    if value.isascii() and value.isdigit() and len(value) <= 12:
+        return int(value)
+    try:
+        return max(0, math.ceil(parsedate_to_datetime(value).timestamp() - time.time()))
+    except (ValueError, TypeError, OverflowError, OSError):
+        return 0
+
+
+TRANSIENT = {408, 429, 500, 502, 503, 504}
+MISSING_TTL = 7 * 86400
+MAX_ERRORS = 6
+
+
+class Paused(Exception):
+    """Servizio temporaneamente escluso. L'album rimane nella coda futura."""
+
+
+class Service:
+    """Serializza le chiamate a un singolo servizio, senza bloccare l'altro."""
+    def __init__(self, name, interval, cancel, resume_at=0):
+        self.name = name
+        self.base = self.interval = interval
+        self.cancel = cancel
+        self.lock = Lock()
+        self.failures = 0
+        self.next_request = time.monotonic() + max(0, resume_at - time.time())
+        self.resume_at = resume_at
+        self.paused = resume_at > time.time() + 60
+
+    def slow_down(self, code, requested):
+        self.failures += 1
+        self.interval = min(12, max(1.2, self.interval * 1.6))
+        delay = max(requested, min(60, 2 ** self.failures), math.ceil(self.interval))
+        if code == 403 or requested > 60 or self.failures >= MAX_ERRORS:
+            self.paused = True
+            delay = max(delay, 300 if code == 403 else 60)
+        self.resume_at = time.time() + delay
+        self.next_request = time.monotonic() + delay
+        message = 'servizio sospeso, riprova' if self.paused else 'ripresa automatica'
+        print(f'{self.name} · {message} tra almeno {delay} s', flush=True)
 
     def get(self, url):
-        is_mb = url.startswith((MB, MB_RELEASE))
-        service = 'MusicBrainz' if is_mb else 'Cover Art Archive'
-        for attempt in range(3):
-            if is_mb:
-                time.sleep(max(0, self.next_search - time.monotonic()))
-                self.next_search = time.monotonic() + self.mb_interval
+        with self.lock:
+            if self.paused or self.cancel.is_set():
+                raise Paused(self.name)
+            wait = self.next_request - time.monotonic()
+            if wait > 0 and self.cancel.wait(wait):
+                raise Paused(self.name)
+            self.next_request = time.monotonic() + self.interval
             try:
-                with urlopen(Request(url, headers={'User-Agent': AGENT}), timeout=15) as res:
+                with urlopen(Request(url, headers={'User-Agent': AGENT}), timeout=10) as res:
                     data = res.read(MAX_BYTES + 1)
                     if len(data) > MAX_BYTES:
-                        raise ValueError(f'{service} · risposta troppo grande')
-                    if is_mb:
-                        self.mb_interval = max(1.2, self.mb_interval * 0.85)
-                    return data
+                        raise ValueError(f'{self.name} · risposta troppo grande')
             except HTTPError as exc:
-                exc.service = service
-                if exc.code == 404 and not is_mb:
-                    return None
-                # Mantieni un ritmo più lento anche passando all'album successivo.
-                if is_mb and exc.code in (429, 503):
-                    self.mb_interval = min(12.0, self.mb_interval * 2)
-                    self.next_search = time.monotonic() + self.mb_interval
-                delay = (exc.headers or {}).get('Retry-After', '')
-                requested = int(delay) if delay.isdigit() else 0
-                if requested > 60:
-                    exc.defer = True
+                exc.service = self.name
+                if exc.code == 404 and self.name == 'Cover Art Archive':
+                    data = None
+                else:
+                    requested = retry_seconds(exc.headers)
+                    if exc.code in TRANSIENT or exc.code == 403 or requested:
+                        self.slow_down(exc.code, requested)
                     raise
-                if attempt == 2 or exc.code not in (429, 500, 502, 503, 504):
-                    if requested:
-                        exc.defer = True
-                    raise
-                seconds = max(5 * 3 ** attempt, requested)
-                if is_mb:
-                    seconds = max(seconds, math.ceil(self.mb_interval))
-                print(f'{service} · HTTP {exc.code} · nuovo tentativo tra {seconds} s', flush=True)
-                time.sleep(seconds)
+            except (OSError, HTTPException):
+                self.slow_down(None, 0)
+                raise
+            self.failures = 0
+            self.resume_at = 0
+            self.interval = max(self.base, self.interval * 0.8)
+            return data
+
+
+class Client:
+    def __init__(self, pauses=None):
+        self.cancel = Event()
+        pauses = pauses or {}
+        self.mb = Service('MusicBrainz', 1.2, self.cancel, pauses.get('MusicBrainz', 0))
+        self.caa = Service('Cover Art Archive', 0.5, self.cancel, pauses.get('Cover Art Archive', 0))
+
+    def get(self, url):
+        return (self.mb if url.startswith((MB, MB_RELEASE)) else self.caa).get(url)
 
     def search(self, endpoint, query, limit):
         url = endpoint + '?' + urlencode({'query': query, 'fmt': 'json', 'limit': limit})
         return json.loads(self.get(url))
 
-    def lookup(self, artist, album):
+    def lookup(self, artist, album, mbid=None):
         prefix = 'artist:' + quoted(artist) + ' AND '
-        groups = self.search(MB, prefix + 'releasegroup:' + quoted(album), 10)
-        mbid = match(groups, artist, album)
-        if mbid:
-            raw = self.get(CAA + mbid + '/front-250')
-            if raw:
-                return mbid, thumbnail(raw)
-        # Il titolo dell'edizione può differire da quello del gruppo. La copertina
-        # della singola edizione può esserci anche se al gruppo non è assegnata.
-        results = self.search(MB_RELEASE, prefix + 'release:' + quoted(album), 25)
-        mbid, ids = editions(results, artist, album, mbid)
-        for rid in ids:
-            raw = self.get(CAA_RELEASE + rid + '/front-250')
-            if raw:
-                return mbid, thumbnail(raw)
-        return mbid, None
+        if not mbid:
+            groups = self.search(MB, prefix + 'releasegroup:' + quoted(album), 10)
+            mbid = match(groups, artist, album)
+        try:
+            if mbid:
+                raw = self.get(CAA + mbid + '/front-250')
+                if raw:
+                    return mbid, thumbnail(raw)
+            results = self.search(MB_RELEASE, prefix + 'release:' + quoted(album), 25)
+            mbid, ids = editions(results, artist, album, mbid)
+            for rid in ids:
+                raw = self.get(CAA_RELEASE + rid + '/front-250')
+                if raw:
+                    return mbid, thumbnail(raw)
+            return mbid, None
+        except (OSError, HTTPException, ValueError, TypeError, KeyError, Paused) as exc:
+            # Una rete instabile non deve far perdere l'identificativo trovato.
+            exc.mbid = mbid
+            raise
 
 
 def status_text(record):
@@ -211,6 +260,169 @@ def status_text(record):
 
 def safe_cell(value):
     return "'" + value if value.lstrip().startswith(('=', '+', '-', '@')) else value
+
+
+def read_map(path):
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def known_id(record):
+    value = record.get('mbid')
+    return value if isinstance(value, str) and ID.fullmatch(value) else None
+
+
+def schedule(entries, valid, records, mode, limit):
+    """Mai cercati prima degli errori. I tentativi più vecchi precedono i recenti."""
+    now = time.time()
+    todo = []
+    skipped = 0
+    for row in entries:
+        token = row[0]
+        if token in valid:
+            continue
+        record = records.get(token, {})
+        status = record.get('status')
+        tried = record.get('tried', 0)
+        if not isinstance(tried, (int, float)):
+            tried = 0
+        if status == 'missing' and record.get('version') == SEARCH_VERSION and mode != 'update':
+            if not tried or now - tried < MISSING_TTL:
+                skipped += 1
+                continue
+        # sorted è stabile: a parità di priorità resta l'ordine per ascolti.
+        priority = (1, tried) if status in ('missing', 'error') else (0, 0)
+        todo.append((priority, row))
+    todo.sort(key=lambda t: t[0])
+    if skipped:
+        print(f'Ricerche senza esito già effettuate: {skipped}. Per ripeterle usa --covers update.')
+    return [row for _, row in todo[:limit]]
+
+
+def process_queue(folder, queue, records, valid, client):
+    """Due album in lavorazione, al massimo una richiesta per servizio alla volta."""
+    index = folder / 'covers.json'
+    pauses = folder / 'pauses.json'
+    if client is None:
+        previous = {k: v for k, v in read_map(pauses).items()
+                    if isinstance(v, (int, float)) and math.isfinite(v) and v > time.time()}
+        client = Client(previous)
+    network = isinstance(client, Client)
+    services = (client.mb, client.caa) if network else ()
+    for service in services:
+        if service.resume_at > time.time():
+            left = math.ceil(service.resume_at - time.time())
+            print(f'{service.name} · pausa ancora attiva per {left} s', flush=True)
+    total = len(queue)
+    print(f'Copertine da cercare: {total}. Ctrl+C salva i progressi e passa alla dashboard.', flush=True)
+    completed = saved = 0
+    retry = []
+    pending = {}
+
+    def checkpoint():
+        atomic(index, json.dumps(records, ensure_ascii=False).encode())
+        if network:
+            delays = {s.name: s.resume_at for s in services if s.resume_at > time.time()}
+            if delays or pauses.exists():
+                atomic(pauses, json.dumps(delays).encode())
+
+    def work(row):
+        token, artist, album = row
+        mbid = known_id(records.get(token, {}))
+        try:
+            return (client.lookup(artist, album, mbid) if mbid else client.lookup(artist, album))
+        except (OSError, HTTPException, ValueError, TypeError, KeyError, Paused) as exc:
+            return getattr(exc, 'mbid', mbid), exc
+
+    def finish(row, result, second):
+        nonlocal completed, saved
+        token, artist, album = row
+        mbid, raw = result
+        record = dict(artist=artist, album=album, mbid=mbid, version=SEARCH_VERSION, tried=time.time())
+        if isinstance(raw, Exception):
+            if isinstance(raw, Paused) and not mbid:
+                return
+            record['status'] = 'error'
+            if isinstance(raw, HTTPError):
+                service = getattr(raw, 'service', 'Servizio esterno')
+                record['reason'] = f'{service} · HTTP {raw.code}'
+                transient = raw.code in TRANSIENT
+            else:
+                record['reason'] = f'{type(raw).__name__} · {raw}'
+                transient = isinstance(raw, (OSError, HTTPException))
+            if transient and not second:
+                retry.append(row)
+        elif raw:
+            atomic(folder / 'images' / (token + '.webp'), raw)
+            valid.add(token)
+            record['status'] = 'found'
+            saved += 1
+        else:
+            record['status'] = 'missing'
+        records[token] = record
+        completed += 1
+        label = 'Salvata' if record['status'] == 'found' else status_text(record)
+        print(f'Copertine {completed}/{total} · {artist} — {album} · {label}', flush=True)
+        if completed % 10 == 0:
+            checkpoint()
+
+    def run_pass(rows, second):
+        it = iter(rows)
+        last_progress = time.monotonic()
+        while True:
+            while len(pending) < workers:
+                if network and client.caa.paused:
+                    break
+                row = next(it, None)
+                if row is None:
+                    break
+                if network and client.mb.paused and not known_id(records.get(row[0], {})):
+                    continue
+                pending[pool.submit(work, row)] = row
+            if not pending:
+                break
+            # Il timeout breve tiene Ctrl+C reattivo anche su Windows.
+            done, _ = wait(pending, timeout=0.25, return_when=FIRST_COMPLETED)
+            if done:
+                last_progress = time.monotonic()
+            elif time.monotonic() - last_progress >= 10:
+                active = ', '.join(f'{a} — {b}' for _, a, b in pending.values())
+                print(f'Attendo risposta o fine pausa · {active} · Ctrl+C per proseguire con la dashboard.',
+                      flush=True)
+                last_progress = time.monotonic()
+            for future in done:
+                finish(pending.pop(future), future.result(), second)
+
+    workers = 2 if network else 1
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        second = False
+        try:
+            run_pass(queue, False)
+            if retry and network and not client.caa.paused:
+                retry = [row for row in retry if not client.mb.paused or known_id(records.get(row[0], {}))]
+                if retry:
+                    checkpoint()
+                    second = True
+                    total = len(retry)
+                    completed = 0
+                    print(f'Secondo passaggio per {total} errori temporanei.', flush=True)
+                    run_pass(retry, True)
+        except KeyboardInterrupt:
+            print('Ricerca interrotta. Salvo le immagini completate.', flush=True)
+            if network:
+                client.cancel.set()
+            for future, row in list(pending.items()):
+                if not future.cancel():
+                    finish(row, future.result(), second)
+        finally:
+            checkpoint()
+    left = sum(token not in valid for token, _, _ in queue)
+    print(f'Nuove copertine: {saved}. Ancora senza immagine nel lotto: {left}.')
+    if left and any(s.paused for s in services):
+        print('Servizio temporaneamente indisponibile. Progressi salvati. Ripeti lo stesso comando più tardi.')
 
 
 def sync(folder, events, mode, artist_filter=None, limit=None, client=None, aliases=None):
@@ -237,13 +449,13 @@ def sync(folder, events, mode, artist_filter=None, limit=None, client=None, alia
         return
     folder = folder.resolve()
     index = folder / 'covers.json'
-    try:
-        records = json.loads(index.read_text(encoding='utf-8'))
-        if not isinstance(records, dict):
-            records = {}
-    except (OSError, ValueError):
-        records = {}
-    client = client or Client()
+    records = {k: v for k, v in read_map(index).items() if isinstance(v, dict)}
+    # Gli indici precedenti non avevano una data per ciascun album.
+    if records:
+        last_write = index.stat().st_mtime
+        for record in records.values():
+            if record.get('status') in ('missing', 'error'):
+                record.setdefault('tried', last_write)
     images = folder / 'images'
     valid = {f.stem for f in images.glob('*.webp') if cached(f)}
     entries = []
@@ -251,7 +463,6 @@ def sync(folder, events, mode, artist_filter=None, limit=None, client=None, alia
         token = next((k for k in image_keys(a, b, aliases) if k in valid), None)
         entries.append((token or key(a, b), a, b))
     selection = entries[:50] if mode == 'quick' else entries
-    queue = [(k, a, b) for k, a, b in selection if k not in valid]
     # Una miniatura copiata a mano può risolvere una ricerca fallita.
     for token, artist, album in entries:
         if token in valid:
@@ -260,53 +471,8 @@ def sync(folder, events, mode, artist_filter=None, limit=None, client=None, alia
                 mbid = old.get('mbid') if isinstance(old, dict) else None
                 records[token] = dict(artist=artist, album=album, status='found',
                                       mbid=mbid, version=SEARCH_VERSION)
-    # "all" riprende la scansione senza ripetere i mancanti già verificati.
-    if mode == 'all':
-        queue = [row for row in queue if not isinstance(records.get(row[0]), dict)
-                 or records[row[0]].get('status') != 'missing'
-                 or records[row[0]].get('version') != SEARCH_VERSION]
-    if mode == 'update':
-        # Prima gli album mai cercati, poi i tentativi precedenti non riusciti.
-        queue.sort(key=lambda row: row[0] in records)
-    queue = queue[:limit]
-    print(f'Copertine da cercare: {len(queue)}. Ctrl+C salva i progressi e passa alla dashboard.', flush=True)
-    failures = 0
-    try:
-        for i, (token, artist, album) in enumerate(queue, 1):
-            stop, reason = False, None
-            try:
-                mbid, raw = client.lookup(artist, album)
-                if raw:
-                    atomic(images / (token + '.webp'), raw)
-                    valid.add(token)
-                status = 'found' if raw else 'missing'
-                failures = 0
-            except (OSError, HTTPException, ValueError, TypeError, KeyError) as exc:
-                mbid, status = None, 'error'
-                failures += 1
-                if isinstance(exc, HTTPError):
-                    service = getattr(exc, 'service', 'Servizio esterno')
-                    reason = f'{service} · HTTP {exc.code}'
-                    stop = exc.code in (403, 429) or getattr(exc, 'defer', False)
-                else:
-                    reason = f'{type(exc).__name__} · {exc}'
-            record = dict(artist=artist, album=album, status=status, mbid=mbid, version=SEARCH_VERSION)
-            if reason:
-                record['reason'] = reason
-            records[token] = record
-            label = 'Salvata' if status == 'found' else status_text(record)
-            print(f'Copertine {i}/{len(queue)} · {artist} — {album} · {label}', flush=True)
-            if stop:
-                print('Ricerca sospesa dal servizio. Riprova più tardi.')
-                break
-            if i % 25 == 0:
-                atomic(index, json.dumps(records, ensure_ascii=False).encode())
-            if failures >= 3:
-                print('Ricerca sospesa dopo tre errori consecutivi. Riprova più tardi.')
-                break
-    except KeyboardInterrupt:
-        print('Ricerca interrotta. Le copertine già scaricate restano disponibili.')
-    atomic(index, json.dumps(records, ensure_ascii=False).encode())
+    queue = schedule(selection, valid, records, mode, limit)
+    process_queue(folder, queue, records, valid, client)
     missing = io.StringIO(newline='')
     writer = csv.writer(missing)
     writer.writerow(['Artista', 'Album', 'File WebP', 'Stato'])

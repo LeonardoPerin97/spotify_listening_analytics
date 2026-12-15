@@ -55,7 +55,9 @@ In JavaScript si controllano la somma delle colonne annuali e la scelta della co
 
 I test in `tests/test_artist_identity.py` coprono il confronto tra profili verificati, gli URI condivisi, i conflitti tra più grafie, gli archivi non validi e la protezione del CSV. I test di integrazione controllano la rigenerazione dei due registri e la conservazione dei dati originali. Una prova sulle copertine controlla il riuso della miniatura di una grafia precedente senza accesso alla rete.
 
-**Verifica del 15 dicembre 2026.** Superati 64 test Python e 23 gruppi di test JavaScript. Percorso offline completato su demo e storico esteso in Chromium 158. I due formati dello stesso import hanno prodotto pagine HTML identiche. Le prove precedenti sono riportate sotto con la rispettiva data.
+Le prove del download usano risposte simulate. Coprono tre risposte 503 seguite dal recupero di tutte le otto immagini del lotto, la sospensione dopo sei timeout, la persistenza di una pausa HTTP 429 tra due avvii, il riuso dell’identificativo dell’album e la sovrapposizione di una ricerca con un download. Controllano anche che lo stesso servizio riceva una sola richiesta alla volta e che un lotto con limite non ricominci dalle stesse voci in errore. Queste prove non misurano la velocità dei servizi reali.
+
+**Verifica del 15 dicembre 2026.** Superati 71 test Python e 23 gruppi di test JavaScript. Percorso offline completato su demo e storico esteso in Chromium 158. I due formati dello stesso import hanno prodotto pagine HTML identiche. Le prove precedenti sono riportate sotto con la rispettiva data.
 
 ## Esito delle prove del 14 dicembre 2026
 
