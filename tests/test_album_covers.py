@@ -61,6 +61,17 @@ class TestAlbumCovers(unittest.TestCase):
         with Image.open(io.BytesIO(raw)) as thumb:
             self.assertEqual(thumb.size, (128, 128))
 
+    def test_artist_spelling_preserves_covers(self):
+        self.events = [event('Band', 'Uno')]
+        self.sync()
+        self.client.reset_mock()
+        self.events.append(event('band', 'Uno'))
+        aliases = {'Band': 'band'}
+        self.sync('quick', aliases=aliases, artist_filter='Band')
+        self.client.lookup.assert_not_called()
+        self.assertEqual(set(covers.embedded(self.root, [('Uno', 'band')], aliases)), {0})
+        self.assertEqual(covers.embedded(self.root, [('Uno', 'BAND')], aliases), {})
+
     def test_offline_cache_reordered(self):
         self.sync()
         self.assertEqual(self.client.lookup.call_count, 2)

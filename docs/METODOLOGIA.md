@@ -15,12 +15,14 @@ Il preparatore elimina, per impostazione predefinita, solo duplicati identici in
 | Entità | Identificazione | Conseguenze |
 | --- | --- | --- |
 | Brano | URI unico o gruppo di URI compatibili | Si confrontano titolo normalizzato, artista dell’album, insieme dei nomi accreditati, versione e stime affidabili della durata |
-| Artista | Nome esatto dell’artista dell’album | Omonimie e cambi di nome possono influenzare i conteggi. Gli ospiti servono a distinguere i brani e non ricevono duplicati degli ascolti |
-| Album | Coppia formata da artista e titolo dell’album | Album omonimi di artisti diversi rimangono separati. Edizioni dello stesso artista con lo stesso titolo possono essere accorpate |
+| Artista | Nome dell’artista dell’album dopo la verifica delle grafie | Omonimie e cambi di nome possono influenzare i conteggi. Gli ospiti servono a distinguere i brani e non ricevono duplicati degli ascolti |
+| Album | Artista riconosciuto e titolo esatto dell’album | Album omonimi di artisti diversi rimangono separati. Edizioni dello stesso artista con lo stesso titolo possono essere accorpate |
 
-Uno stesso URI resta un solo brano con l’ultima etichetta dello storico. Per confrontare URI diversi si ignorano nel titolo maiuscole, accenti, punteggiatura, apostrofi, parentesi e spazi. Restano le parole tra parentesi. L’artista dell’album e tutti i nomi accreditati devono coincidere esattamente. Si mostra la grafia dell’URI più riprodotto nello storico. Una differenza fra versioni o fra durate attendibili distanti oltre 3 secondi separa le edizioni. La [guida all’identità dei brani](IDENTITA_BRANI.md) descrive i casi con informazioni mancanti, i controlli e il registro CSV.
+Le differenze di maiuscole nei nomi degli artisti si risolvono tramite i profili verificati o gli URI delle tracce condivise, quando mancano gli ID. Profili diversi restano separati. Le [regole per gli artisti](IDENTITA_ARTISTI.md) valgono anche nei conteggi per sessione e per il confronto dei crediti.
 
-Le statistiche per artista e album usano i metadati di ciascun evento. Per un brano nuovo conta l’artista della prima riga del gruppo in ordine cronologico. A parità di timestamp si conserva l’ordine di lettura.
+Uno stesso URI resta un solo brano con l’ultima etichetta dello storico. Per confrontare URI diversi si ignorano nel titolo maiuscole, accenti, punteggiatura, apostrofi, parentesi e spazi. Restano le parole tra parentesi. L’artista dell’album e tutti i nomi accreditati devono coincidere dopo la verifica delle grafie. Si mostra la grafia dell’URI più riprodotto nello storico. Una differenza fra versioni o fra durate attendibili distanti oltre 3 secondi separa le edizioni. La [guida all’identità dei brani](IDENTITA_BRANI.md) descrive i casi con informazioni mancanti, i controlli e il registro CSV.
+
+Le statistiche usano il titolo dell’album e l’artista di ciascun evento, applicando le corrispondenze delle grafie. Per un brano nuovo conta l’artista della prima riga del gruppo in ordine cronologico. A parità di timestamp si conserva l’ordine di lettura.
 
 ### Date, fuso orario e copertura
 

@@ -6,7 +6,7 @@ Il calcolo avviene sul computer, durante la generazione della dashboard. Il file
 
 ## Come si confrontano i titoli
 
-Per ogni titolo la dashboard prepara una copia da usare solo per il confronto. Ignora la differenza tra lettere maiuscole e minuscole, gli accenti, la punteggiatura, gli apostrofi, le parentesi e gli spazi. Conserva il contenuto delle parentesi, le cifre e simboli come `+`. Questa regola riguarda soltanto i titoli dei brani.
+Per ogni titolo la dashboard prepara una copia da usare solo per il confronto. Ignora la differenza tra lettere maiuscole e minuscole, gli accenti, la punteggiatura, gli apostrofi, le parentesi e gli spazi. Conserva il contenuto delle parentesi, le cifre e simboli come `+`. Questa regola riguarda soltanto i titoli dei brani. Per i nomi degli artisti si applica la [verifica delle varianti di maiuscole](IDENTITA_ARTISTI.md).
 
 | Primo titolo | Secondo titolo | Esito del confronto dei titoli |
 | --- | --- | --- |
@@ -42,9 +42,9 @@ Il registro ha una riga per URI. Le righe con lo stesso **Gruppo** formano una v
 
 ## Regole di confronto, nell’ordine
 
-1. **Stesso URI, un solo brano.** Per confrontarlo con gli altri codici si prendono il titolo e l’artista dell’album dell’ultimo evento nello storico. A parità di orario prevale l’ultima riga letta. Questa etichetta vale anche per gli ascolti più vecchi dello stesso URI, prima di scegliere la grafia del gruppo. Artista e album di ciascuna riproduzione restano quelli originali nelle rispettive statistiche.
-2. **Si confrontano il titolo normalizzato e il nome esatto dell’artista dell’album.** Se il titolo è assente, è vuoto dopo la normalizzazione o manca l’artista, URI differenti restano separati. La normalizzazione utilizza `casefold`, la decomposizione Unicode NFD e la rimozione di segni combinanti, punteggiatura e spazi.
-3. **Contano tutti gli artisti accreditati sul brano.** Si confrontano i nomi esatti, inclusi gli ospiti, ignorando ordine e duplicati. Con lo stesso artista dell’album, A + B e B + A coincidono. A da solo e A + B restano distinti. Due profili Spotify con lo stesso nome valgono come lo stesso nome. I collaboratori servono al confronto dei brani e non ricevono riproduzioni aggiuntive nella classifica degli artisti.
+1. **Stesso URI, un solo brano.** Per confrontarlo con gli altri codici si prendono il titolo e l’artista dell’album dell’ultimo evento nello storico. A parità di orario prevale l’ultima riga letta. Questa etichetta vale anche per gli ascolti più vecchi dello stesso URI, prima di scegliere la grafia del gruppo. Per artista e album si usano i dati di ciascuna riproduzione con le corrispondenze delle grafie applicate.
+2. **Si confrontano il titolo normalizzato e l’artista dell’album dopo il riconoscimento delle grafie.** Se il titolo è assente, è vuoto dopo la normalizzazione o manca l’artista, URI differenti restano separati. La normalizzazione utilizza `casefold`, la decomposizione Unicode NFD e la rimozione di segni combinanti, punteggiatura e spazi.
+3. **Contano tutti gli artisti accreditati sul brano.** Si confrontano i nomi degli artisti riconosciuti, inclusi gli ospiti, ignorando ordine e duplicati. Con lo stesso artista dell’album, A + B e B + A coincidono. A da solo e A + B restano distinti. Due profili Spotify con lo stesso nome valgono come lo stesso nome. I collaboratori servono al confronto dei brani e non ricevono riproduzioni aggiuntive nella classifica degli artisti.
 4. **Controllo della versione.** A parità dei campi precedenti si cercano indicazioni esplicite di live, versione acustica o unplugged e remix nel titolo e nell’album prevalente dell’URI. Per esempio, se soltanto uno dei due album è contrassegnato “(Live)”, le due registrazioni restano distinte. Una raccolta “B-Sides & Remixes” da sola non identifica un remix. Il semplice passaggio da singolo ad album è ammesso.
 5. **Controllo della durata.** Una differenza di **oltre 3 secondi** tra stime affidabili separa due edizioni. A 3 secondi esatti possono restare unite. Si possono unire edizioni prive di una stima se i criteri precedenti coincidono e le stime disponibili sono compatibili.
 

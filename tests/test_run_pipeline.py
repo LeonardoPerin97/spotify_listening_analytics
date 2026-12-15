@@ -42,6 +42,7 @@ class TestPipeline(unittest.TestCase):
         else:
             output = Path(command[command.index('--output') + 1])
             output.write_text('<html>dashboard di prova</html>')
+            Path(command[command.index('--artist-audit') + 1]).write_text('registro artisti')
             Path(command[command.index('--audit') + 1]).write_text('registro di prova')
         return subprocess.CompletedProcess(command, 0)
 

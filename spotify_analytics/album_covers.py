@@ -63,7 +63,15 @@ def cached(path):
     return None
 
 
-def embedded(folder, albums):
+def image_keys(artist, album, aliases):
+    """Priorità al nome mostrato, poi alle miniature con le vecchie grafie."""
+    yield key(artist, album)
+    for original, display in aliases.items():
+        if artist == display:
+            yield key(original, album)
+
+
+def embedded(folder, albums, aliases=None):
     """Solo i file delle edizioni incluse nello storico in uso."""
     images = folder / 'images'
     if not images.is_dir():
@@ -71,11 +79,12 @@ def embedded(folder, albums):
     names = {p.stem for p in images.glob('*.webp')}
     out = {}
     for i, (album, artist) in enumerate(albums):
-        token = key(artist, album)
-        if token in names:
-            raw = cached(images / (token + '.webp'))
-            if raw:
-                out[i] = base64.b64encode(raw).decode('ascii')
+        for token in image_keys(artist, album, aliases or {}):
+            if token in names:
+                raw = cached(images / (token + '.webp'))
+                if raw:
+                    out[i] = base64.b64encode(raw).decode('ascii')
+                    break
     return out
 
 
@@ -204,15 +213,25 @@ def safe_cell(value):
     return "'" + value if value.lstrip().startswith(('=', '+', '-', '@')) else value
 
 
-def sync(folder, events, mode, artist_filter=None, limit=None, client=None):
+def sync(folder, events, mode, artist_filter=None, limit=None, client=None, aliases=None):
     """Eventi già convalidati dal preparatore. Un file per album, ripresa per chiave."""
     from PIL import features
     if not features.check('webp'):
         raise RuntimeError('Pillow senza supporto WebP')
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(errors='replace')
-    counts = Counter((artist, album) for _, (_, _, _, _, artist, album) in events
-                     if artist and album and (not artist_filter or norm(artist) == norm(artist_filter)))
+    aliases = aliases or {}
+    counts = Counter((aliases.get(artist, artist), album) for _, (_, _, _, _, artist, album) in events
+                     if artist and album)
+    if artist_filter:
+        query = aliases.get(artist_filter, artist_filter)
+        matches = {a for a, _ in counts if norm(a) == norm(query)}
+        if query in matches:
+            matches = {query}
+        elif len(matches) > 1:
+            print('Più profili corrispondenti. Indica il nome esatto con --artist.')
+            return
+        counts = {k: v for k, v in counts.items() if k[0] in matches}
     if not counts:
         print('Nessun album corrispondente. Controlla il nome dell’artista.')
         return
@@ -225,9 +244,12 @@ def sync(folder, events, mode, artist_filter=None, limit=None, client=None):
     except (OSError, ValueError):
         records = {}
     client = client or Client()
-    entries = [(key(a, b), a, b) for a, b in sorted(counts, key=lambda x: (-counts[x], x))]
     images = folder / 'images'
     valid = {f.stem for f in images.glob('*.webp') if cached(f)}
+    entries = []
+    for a, b in sorted(counts, key=lambda x: (-counts[x], x)):
+        token = next((k for k in image_keys(a, b, aliases) if k in valid), None)
+        entries.append((token or key(a, b), a, b))
     selection = entries[:50] if mode == 'quick' else entries
     queue = [(k, a, b) for k, a, b in selection if k not in valid]
     # Una miniatura copiata a mano può risolvere una ricerca fallita.

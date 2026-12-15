@@ -165,3 +165,37 @@ class Integration(unittest.TestCase):
         self.assertEqual(previous, self.snapshot())
         credits.unlink()
         self.assertIn('2 · Brani distinti: 2', self.execute())
+
+    def test_artist_profiles_and_refresh(self):
+        one = dict(event(), master_metadata_album_artist_name='Band')
+        two = dict(event(ts='2024-01-02T22:30:00Z'), master_metadata_album_artist_name='band',
+                   spotify_track_uri='spotify:track:second')
+        self.audio.write_text(json.dumps([one, two]))
+        self.processed.mkdir()
+        (self.processed / 'crediti_brani.json').write_text(json.dumps({
+            'spotify:track:demo': ['Band', 'Guest'], 'spotify:track:second': ['band', 'Guest']}))
+        def sizes():
+            html = self.report.read_text(encoding='utf-8')
+            d = json.loads(html.split('<script>const DATA = ')[1].split(';</script>')[0])
+            return (d['artists'], len(d['albums']), len(d['tracks']), len(d['events']))
+        self.execute()
+        separate = (['Band', 'band'], 2, 2, 2)
+        self.assertEqual(sizes(), separate)
+        csv_before = self.csv.read_bytes()
+        profiles = self.processed / 'profili_artisti.json'
+        profiles.write_text(json.dumps({'spotify:artist:' + 'A'*22: dict(nome='band', varianti=['Band'])}))
+        self.execute()
+        self.assertEqual(sizes(), (['band'], 1, 1, 2))
+        self.assertEqual(csv_before, self.csv.read_bytes())
+        audit = self.report.with_name('identita_artisti.csv')
+        self.assertIn('Stesso profilo Spotify', audit.read_text(encoding='utf-8-sig'))
+        audit.unlink()
+        self.execute()
+        self.assertTrue(audit.is_file())
+        previous = self.snapshot()
+        profiles.write_text('[]')
+        self.execute(ok=False)
+        self.assertEqual(previous, self.snapshot())
+        profiles.unlink()
+        self.execute()
+        self.assertEqual(sizes(), separate)

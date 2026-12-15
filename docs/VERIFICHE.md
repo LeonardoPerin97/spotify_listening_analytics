@@ -53,7 +53,9 @@ Il risultato atteso è `True`. Se le impronte differiscono, confronta anzitutto 
 
 In JavaScript si controllano la somma delle colonne annuali e la scelta della copertina anche quando più URI condividono un album. Il test nel browser verifica che ogni URI sia presente una volta sola e che sull’intero archivio i riascolti siano pari alle riproduzioni meno i brani distinti.
 
-**Verifica del 15 dicembre 2026.** Superati 56 test Python e 23 gruppi di test JavaScript. Percorso offline completato su demo e storico esteso in Chromium 158. I due formati dello stesso import hanno prodotto pagine HTML identiche. Le prove precedenti sono riportate sotto con la rispettiva data.
+I test in `tests/test_artist_identity.py` coprono il confronto tra profili verificati, gli URI condivisi, i conflitti tra più grafie, gli archivi non validi e la protezione del CSV. I test di integrazione controllano la rigenerazione dei due registri e la conservazione dei dati originali. Una prova sulle copertine controlla il riuso della miniatura di una grafia precedente senza accesso alla rete.
+
+**Verifica del 15 dicembre 2026.** Superati 64 test Python e 23 gruppi di test JavaScript. Percorso offline completato su demo e storico esteso in Chromium 158. I due formati dello stesso import hanno prodotto pagine HTML identiche. Le prove precedenti sono riportate sotto con la rispettiva data.
 
 ## Esito delle prove del 14 dicembre 2026
 

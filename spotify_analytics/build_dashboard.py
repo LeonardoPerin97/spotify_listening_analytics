@@ -15,7 +15,7 @@ Plotly: una volta generato funziona offline, anche senza Python o server.
 Non esporta IP, piattaforma o paese. I dati musicali restano comunque personali.
 """
 import argparse
-from . import album_covers
+from . import album_covers, artist_identity
 from . import track_identity as identity
 import csv
 import json
@@ -80,12 +80,12 @@ def read_rows(path):
         raise ValueError('Formato non supportato: usa .csv, .sqlite3, .sqlite o .db.')
 
 
-def load_data(path, timezone, audit=None):
+def load_data(path, timezone, audit=None, artist_audit=None):
     """Valida gli eventi e costruisce lo stesso payload per entrambi i formati.
 
     Ogni evento diventa [indice giorno, ora locale, millisecondi, id brano,
     id artista, id album, id sessione stimata, indice edizione facoltativo].
-    Brani: vedi track_identity.py; artisti: nome esatto; album: coppia (artista, titolo album).
+    Brani: vedi track_identity.py; artisti: vedi artist_identity.py; album: coppia (artista, titolo album).
     Il nome più recente associato a un URI è usato come etichetta del brano.
     Non si aggregano o rimuovono eventi, nemmeno se sembrano identici.
     """
@@ -109,6 +109,8 @@ def load_data(path, timezone, audit=None):
     # Ordinamento stabile per istante UTC effettivo, non per stringa ISO.
     # A parità di timestamp resta l'ordine originale del file/rowid.
     parsed.sort(key=lambda row: row[0])
+    aliases = artist_identity.resolve(((row[4], row[2]) for row in parsed),
+                                      ROOT / 'data/processed', artist_audit)
     artists, tracks, albums = [], [], []
     artist_ids, track_ids, album_ids = {}, {}, {}
     events = []
@@ -139,7 +141,7 @@ def load_data(path, timezone, audit=None):
         if first_day is None:
             first_day = day
         last_day = day
-        artist = artist or '(Artista non disponibile)'
+        artist = aliases.get(artist, artist) or '(Artista non disponibile)'
         album = album or '(Album non disponibile)'
         title = title or '(Titolo non disponibile)'
         ai = get_id(artist, artist_ids, artists, artist)
@@ -149,9 +151,11 @@ def load_data(path, timezone, audit=None):
         events.append([(day - first_day).days, local.hour, ms, ti, ai, li, session_id])
         total_ms += ms
     credits, durations = identity.read_evidence(Path(path), ROOT / 'data/processed')
+    credits = {uri: tuple(sorted({aliases.get(n, n) for n in names}))
+               for uri, names in credits.items()}
     grouped = identity.group_tracks(tracks, events, albums, credits, durations, audit)
     return dict(first=first_day.isoformat(), last=last_day.isoformat(), zone=timezone,
-                artists=artists, albums=albums, events=events, **grouped,
+                artists=artists, albums=albums, events=events, artistAliases=aliases, **grouped,
                 totalMs=total_ms, sessionCounts=sessions)
 
 
@@ -166,7 +170,9 @@ def build_report(data, output):
     """Incorpora CSS, JavaScript, Plotly e dati in un unico HTML portatile."""
     from plotly.offline import get_plotlyjs
 
-    covers = album_covers.embedded(ROOT / 'data/covers', data['albums'])
+    data = data.copy()
+    aliases = data.pop('artistAliases', {})
+    covers = album_covers.embedded(ROOT / 'data/covers', data['albums'], aliases)
     if covers:
         data = dict(data, covers=covers)
         print(f"Copertine incorporate: {len(covers)}")
@@ -201,17 +207,20 @@ def main():
     parser.add_argument('--output', type=Path, default=ROOT / 'reports' / 'spotify_dashboard.html')
     parser.add_argument('--timezone', default='Europe/Rome', help='Fuso IANA, es. Europe/Rome')
     parser.add_argument('--audit', type=Path, help='Registro CSV delle edizioni e dei gruppi')
+    parser.add_argument('--artist-audit', type=Path, help='Registro CSV delle grafie degli artisti')
     parser.add_argument('--staged', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args()
     source = args.input if args.input is not None else default_input()
     # Non ripiegare su SQLite se un CSV presente è malformato: segnala l’errore.
     if source.resolve() == args.output.resolve():
         parser.error('Input e output devono essere file diversi.')
-    if args.audit and args.audit.resolve() in (source.resolve(), args.output.resolve()):
-        parser.error('Registro, sorgente e dashboard devono avere percorsi diversi.')
+    paths = [p.resolve() for p in (source, args.output, args.audit, args.artist_audit) if p]
+    if len(set(paths)) != len(paths):
+        parser.error('Registri, sorgente e dashboard devono avere percorsi diversi.')
+    artist_audit = [] if args.artist_audit else None
     audit = [] if args.audit else None
     try:
-        data = load_data(source, args.timezone, audit)
+        data = load_data(source, args.timezone, audit, artist_audit)
     except (ValueError, OSError, sqlite3.Error, csv.Error, KeyError) as exc:
         parser.exit(2, f'Errore input: {exc}\n')
     if not args.staged:
@@ -220,6 +229,9 @@ def main():
         if args.audit:
             args.audit.parent.mkdir(parents=True, exist_ok=True)
             identity.write_audit(args.audit, audit)
+        if args.artist_audit:
+            args.artist_audit.parent.mkdir(parents=True, exist_ok=True)
+            artist_identity.write_audit(args.artist_audit, artist_audit)
         build_report(data, args.output)
     except (OSError, ValueError, ImportError) as exc:
         parser.exit(2, f'Generazione HTML interrotta. {exc}\n')

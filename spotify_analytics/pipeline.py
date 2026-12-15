@@ -8,7 +8,7 @@ Avvio:
     python run_pipeline.py --no-open
 """
 import argparse
-from . import album_covers
+from . import album_covers, artist_identity
 from . import track_identity as identity
 import importlib.metadata
 import shutil
@@ -133,9 +133,14 @@ def update_dashboard(input_path, force, timezone, covers, artist, limit):
     assets = ROOT / 'analytics_assets'
     cache = ROOT / 'data/covers'
     audit = report.with_name(identity.AUDIT)
+    artist_audit = report.with_name(artist_identity.AUDIT)
+    profiles = processed / artist_identity.PROFILES
     credits = processed / identity.CREDITS
-    deps = [package / 'build_dashboard.py', identity_module, Path(album_covers.__file__), *common,
+    deps = [package / 'build_dashboard.py', identity_module, Path(album_covers.__file__),
+            Path(artist_identity.__file__), *common,
             *[p for p in assets.iterdir() if p.suffix in ('.html', '.css', '.js')]]
+    if profiles.is_file():
+        deps.append(profiles)
     with tempfile.TemporaryDirectory(prefix='.pending_', dir=processed) as tmp:
         pending = Path(tmp)
         stage = {}
@@ -158,7 +163,9 @@ def update_dashboard(input_path, force, timezone, covers, artist, limit):
             prepared = state.get('prepared', {})
         if covers:
             try:
-                album_covers.sync(cache, dashboard.read_rows(source), covers, artist, limit)
+                aliases = artist_identity.resolve(
+                    ((r[4], r[2]) for _, r in dashboard.read_rows(source)), processed)
+                album_covers.sync(cache, dashboard.read_rows(source), covers, artist, limit, aliases=aliases)
             except (OSError, ImportError, RuntimeError) as exc:
                 print(f'Copertine non aggiornate: {exc}. Controlla rete e dipendenze.')
         deps.extend((cache / 'images').glob('*.webp'))
@@ -172,6 +179,7 @@ def update_dashboard(input_path, force, timezone, covers, artist, limit):
             print('Dati elaborati esterni o modificati. Il diagnostico potrebbe riferirsi ad altri dati.')
         if (not prepare and not force and signature == state.get('dashboard') and report.is_file()
                 and audit.is_file() and digest(audit) == state.get('audit')
+                and artist_audit.is_file() and digest(artist_audit) == state.get('artist_audit')
                 and fingerprints([report]) == state.get('report')):
             print('Dashboard aggiornata e pronta.', flush=True)
             return report
@@ -179,12 +187,14 @@ def update_dashboard(input_path, force, timezone, covers, artist, limit):
         with tempfile.TemporaryDirectory(prefix='.pipeline_', dir=report.parent) as folder:
             temporary = Path(folder) / report.name
             staged_audit = Path(folder) / audit.name
+            staged_artists = Path(folder) / artist_audit.name
             subprocess.run([sys.executable, '-m', 'spotify_analytics.build_dashboard', str(source),
                             '--staged', '--output', str(temporary), '--timezone', timezone,
-                            '--audit', str(staged_audit)], cwd=ROOT, check=True)
+                            '--audit', str(staged_audit), '--artist-audit', str(staged_artists)], cwd=ROOT, check=True)
             stage[staged_audit] = audit
+            stage[staged_artists] = artist_audit
             final_state = {
-                'audit': digest(staged_audit),
+                'audit': digest(staged_audit), 'artist_audit': digest(staged_artists),
                 'raw': raw_signature if originals else state.get('raw'),
                 'prepared': prepared, 'dashboard': signature,
                 'report': {report.relative_to(ROOT).as_posix(): digest(temporary)}

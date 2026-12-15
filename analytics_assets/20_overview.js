@@ -330,7 +330,7 @@ function renderOverview(a) {
 <li><strong>Minuti ascoltati:</strong> somma della durata effettiva di tutti gli ascolti.</li>
 <li><strong>Riproduzioni &gt; 30 s (%):</strong> quota degli ascolti durati più di 30 secondi sul totale delle riproduzioni.</li>
 <li><strong>Brani distinti:</strong> lo stesso URI conta una volta. Per unire edizioni diverse devono coincidere titolo, artista dell’album e artisti accreditati. Nel titolo ignoriamo maiuscole, accenti, punteggiatura, apostrofi, parentesi e spazi. Le parole tra parentesi contano. Versioni diverse o durate affidabili che differiscono di oltre 3 secondi restano separate.</li>
-<li><strong>Artisti distinti:</strong> identificati dal nome dell'artista dell'album.</li>
+<li><strong>Artisti distinti:</strong> usiamo il nome dell’artista dell’album. Uniamo grafie che differiscono solo per le maiuscole se rimandano allo stesso profilo Spotify o, in assenza di conferma, condividono un codice brano. Profili diversi restano separati.</li>
 <li><strong>Album distinti:</strong> identificati dalla combinazione di titolo e artista.</li>
 <li><strong>Giorni attivi:</strong> giorni con almeno una riproduzione.</li>
 </ul>

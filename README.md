@@ -6,7 +6,7 @@ Esplora la tua cronologia estesa di Spotify in una pagina interattiva che funzio
 
 Estrai lo ZIP in una cartella nuova. Apri **reports/spotify_dashboard.html** con un doppio clic. La pagina è pronta e funziona offline.
 
-Questo archivio personale comprende i JSON originali, i dati elaborati, le copertine disponibili e il registro delle edizioni. Tienilo privato. Se il tuo progetto locale ha altre copertine, puoi conservarle nella cartella `data/covers/`. Il collegamento a GitHub rimane nella cartella originale.
+Questo archivio personale comprende i JSON originali, i dati elaborati, le copertine disponibili e i registri di brani e artisti. Tienilo privato. Se il tuo progetto locale ha altre copertine, puoi conservarle nella cartella `data/covers/`. Il collegamento a GitHub rimane nella cartella originale.
 
 ## Rigenerare la dashboard con Python (facoltativo)
 
@@ -47,6 +47,12 @@ python tests/make_demo.py
 ```
 
 Apri `reports/demo.html`. I 361 eventi fittizi includono 324 riproduzioni oltre i 30 secondi (89,8%). La prova usa una cartella temporanea e lascia invariato il report personale.
+
+## Come vengono riconosciuti gli artisti
+
+Le grafie che differiscono solo per maiuscole e minuscole vengono unite se appartengono allo stesso profilo Spotify o, in mancanza di una verifica completa, condividono un URI brano senza conflitti. I profili verificati con ID diversi restano separati. La stessa regola vale per le schede, le classifiche, le sessioni e i conteggi di album e brani.
+
+Consulta `reports/identita_artisti.csv` per vedere le decisioni. Le corrispondenze verificate sono in `data/processed/profili_artisti.json`. La [guida alle identità degli artisti](docs/IDENTITA_ARTISTI.md) spiega come controllarle e aggiungere un profilo. Il programma funziona anche senza questo archivio e non effettua richieste a Spotify.
 
 ## Come vengono contati i brani
 
@@ -116,7 +122,7 @@ Le tabelle scorrono fino all’ultima riga senza cambi di pagina. I CSV analitic
 | `spotify_analytics/` | Moduli Python per importazione, identità dei brani, copertine, generazione e aggiornamento |
 | `analytics_assets/` | Modello HTML, stili e interfaccia JavaScript |
 | `data/` | JSON originali, dati elaborati, crediti locali e copertine |
-| `reports/` | Dashboard e registro delle edizioni |
+| `reports/` | Dashboard e registri dei brani e degli artisti |
 | `docs/` e `tests/` | Guide e controlli automatici |
 
 ## Comandi facoltativi
@@ -140,6 +146,8 @@ In `data/processed/` trovi `streaming_history_musicale.csv`, `streaming_history_
 
 ## Guide
 
+- [Identità degli artisti](docs/IDENTITA_ARTISTI.md)
+- [Identità dei brani](docs/IDENTITA_BRANI.md)
 - [Metodologia e formule](docs/METODOLOGIA.md)
 - [Architettura, dati e modifiche al codice](docs/ARCHITETTURA_E_FUNZIONI.md)
 - [Interfaccia e accessibilità](docs/INTERFACCIA.md)

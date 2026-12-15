@@ -8,6 +8,7 @@ La pipeline usa file locali e costruisce una pagina autonoma. Chi apre l’HTML 
 | --- | --- | --- | --- |
 | `run_pipeline.py` | Argomenti da terminale | Avvia la funzione principale del pacchetto | Esecuzione della pipeline |
 | `spotify_analytics/pipeline.py` | Cartella JSON, ZIP esplicito o dati già elaborati | Blocco, firme, scelta delle fasi, recupero, apertura | Report personale e stato locale |
+| `spotify_analytics/artist_identity.py` | Profili locali e URI brano per grafia | [Riconoscimento degli artisti](IDENTITA_ARTISTI.md) | Nomi da visualizzare e registro delle corrispondenze |
 | `spotify_analytics/track_identity.py` | Eventi, crediti locali e stime delle durate | [Riconoscimento dei brani](IDENTITA_BRANI.md) | Indici dei gruppi e registro CSV |
 | `spotify_analytics/history_schema.py` | File e chiavi | Campi condivisi, verifica dell’URI, SHA-256 e sostituzioni | Contratto comune alle altre fasi |
 | `spotify_analytics/prepare_history.py` | Record Spotify completi | Classificazione, confronti, deduplicazione, integrità | CSV, SQLite, stime delle durate e diagnostica JSON |
@@ -19,7 +20,7 @@ La pipeline usa file locali e costruisce una pagina autonoma. Chi apre l’HTML 
 
 L’opzione `--covers` attiva la ricerca per artista e titolo fra i gruppi di pubblicazioni di MusicBrainz. Le richieste di ricerca partono a distanza di almeno 1,1 secondi. Una corrispondenza univoca, dopo aver normalizzato Unicode, spazi, apostrofi e maiuscole, permette di chiedere il fronte da 250 pixel al Cover Art Archive. Le risposte sono limitate a 2 MB. Pillow verifica il formato e produce miniature WebP.
 
-La chiave su disco è lo SHA-256 della coppia esatta artista e titolo, serializzata in JSON. La pipeline include le impronte delle miniature nel controllo di aggiornamento. Il generatore associa le immagini agli indici album correnti e incorpora solo quelle dello storico in uso in `DATA.covers`. L’HTML non contatta servizi esterni.
+Per ogni album si verifica prima la miniatura del nome riconosciuto e poi quella delle grafie precedenti. La chiave su disco è lo SHA-256 della coppia esatta artista e titolo, serializzata in JSON. La pipeline include le impronte delle miniature nel controllo di aggiornamento. Il generatore associa le immagini agli indici album correnti e incorpora solo quelle dello storico in uso in `DATA.covers`. L’HTML non contatta servizi esterni.
 
 ## Prima dell’importazione
 
@@ -60,9 +61,9 @@ Il CSV legge le colonne per nome e rifiuta intestazioni duplicate e righe di lun
 | Mancano i JSON | Riuso del CSV, altrimenti SQLite. Se resta solo l’HTML, apertura con avviso, salvo richiesta di rigenerazione forzata. |
 | Input esplicito inesistente o privo di file riconosciuti | Errore. |
 | Variazione di sorgente, asset, generatore, fuso, versione Python, Plotly o pacchetto tzdata | Rigenerazione dell’HTML quando esiste una sorgente. |
-| Modifica, aggiunta o rimozione di `crediti_brani.json` | Rigenerazione del registro e della pagina. |
+| Modifica, aggiunta o rimozione di `crediti_brani.json` o `profili_artisti.json` | Rigenerazione di entrambi i registri e della pagina. |
 | Modifica del modulo di riconoscimento o perdita delle stime già generate | Nuova preparazione se sono presenti gli originali. Se si dispone dei soli dati elaborati si controlla l’impronta della sorgente prima di usare le stime. |
-| Tutto invariato | Verifica delle impronte dell’HTML e del registro CSV e apertura senza ricalcolo. |
+| Tutto invariato | Verifica delle impronte dell’HTML e dei due registri CSV e apertura senza ricalcolo. |
 
 I processi usano lo stesso interprete Python. La pipeline prepara una nuova generazione in cartelle temporanee, conserva gli elaborati di origine incerta in `precedenti_*` e sostituisce le destinazioni solo a generazione riuscita. `publish` salva le versioni correnti prima di ogni sostituzione e, se un’operazione fallisce, ripristina in ordine inverso quelle già sostituite. L’operazione è atomica sul singolo file. Uno spegnimento o una terminazione forzata durante più sostituzioni può impedire il ripristino automatico. In quel caso verifica i file e rilancia con `--force` usando gli originali.
 
@@ -74,7 +75,7 @@ I due script invocati separatamente aggiornano solo i propri risultati. Il lanci
 
 | Elemento | Contenuto |
 | --- | --- |
-| `artists[id]` | Nome esatto |
+| `artists[id]` | Nome dopo la verifica delle grafie |
 | `tracks[id]` | URI con più riproduzioni nello storico, titolo e artista del gruppo. La scelta della miniatura avviene separatamente. |
 | `trackUris[id]` | Solo per gruppi con più URI, lista dei codici in ordine di prima occorrenza |
 | `trackDetails[id]` | Qualifica visibile in caso di omonimia, per esempio un ospite |
@@ -83,6 +84,8 @@ I due script invocati separatamente aggiornano solo i propri risultati. Il lanci
 | `events[i]` | Giorno da zero, ora locale, millisecondi, ID brano, ID artista, ID album, ID sessione a 30 minuti. Solo per i gruppi con più URI segue l’indice di edizione in `trackUris[id]` |
 
 Nel pacchetto `spotify_analytics`, `title_key` crea una chiave per confrontare i titoli. Le etichette originali restano nel registro. Gli URI in `trackUris[id]` mantengono l’ordine di prima occorrenza anche se l’URI scelto per il titolo è in un’altra posizione.
+
+Prima di assegnare gli indici degli eventi, `artist_identity.resolve` riconcilia le grafie dei nomi sull’intero archivio. Il generatore applica la stessa mappa ai nomi degli artisti dell’album e ai crediti. Il modulo delle copertine la usa anche per cercare le miniature salvate con il nome originario. Il registro `reports/identita_artisti.csv` è prodotto dall’opzione `--artist-audit` e pubblicato insieme all’HTML e al registro dei brani.
 
 Prima di creare l’HTML, `group_tracks` riassegna l’indice del brano a ogni evento. Si mantengono ordine e molteplicità delle righe, quindi i calcoli nel browser usano la stessa identità anche nelle prime comparse e nei filtri. `trackBreakdown` legge l’indice di edizione per scegliere la copertina. Il registro generato con `--audit` contiene una riga per URI. La pipeline lo pubblica insieme alla pagina e allo stato.
 
