@@ -12,25 +12,18 @@ La pipeline usa file locali e costruisce una pagina autonoma. Chi apre l’HTML 
 | `spotify_analytics/track_identity.py` | Eventi, crediti locali e stime delle durate | [Riconoscimento dei brani](IDENTITA_BRANI.md) | Indici dei gruppi e registro CSV |
 | `spotify_analytics/history_schema.py` | File e chiavi | Campi condivisi, verifica dell’URI, SHA-256 e sostituzioni | Contratto comune alle altre fasi |
 | `spotify_analytics/prepare_history.py` | Record Spotify completi | Classificazione, confronti, deduplicazione, integrità | CSV, SQLite, stime delle durate e diagnostica JSON |
-| `spotify_analytics/album_covers.py` | Titoli e artisti dal CSV o da SQLite | Ricerca facoltativa, normalizzazione e riuso delle miniature | Indice JSON, WebP e CSV dei mancanti |
+| `spotify_analytics/covers/` | Artisti, titoli, immagini personali e cataloghi | [Ricerca facoltativa e riuso delle miniature](COPERTINE.md) | WebP, stato del lotto, indice e CSV dei mancanti |
 | `spotify_analytics/build_dashboard.py` | CSV o SQLite e fuso IANA | Validazione, ordinamento, dizionari, sessioni e pagina | HTML |
 | `analytics_assets/` | Dati incorporati | Calcoli nel browser, interazione ed esportazione | Viste e download locali |
 
 ## Miniature offline
 
-L’opzione `--covers` attiva la ricerca per artista e titolo fra i gruppi di pubblicazioni di MusicBrainz. Le richieste di ricerca partono a distanza di almeno 1,2 secondi. Una corrispondenza univoca, dopo aver normalizzato Unicode, spazi, apostrofi e maiuscole, permette di chiedere il fronte da 250 pixel al Cover Art Archive. Le risposte sono limitate a 2 MB. Pillow verifica il formato e produce miniature WebP.
+La [guida alle copertine](COPERTINE.md) descrive i comandi, il flusso di ricerca, i file locali e le responsabilità dei singoli moduli. Il pacchetto `spotify_analytics.covers` espone due funzioni.
 
-Per ogni album si verifica prima la miniatura del nome riconosciuto e poi quella delle grafie precedenti. La chiave su disco è lo SHA-256 della coppia esatta artista e titolo, serializzata in JSON. La pipeline include le impronte delle miniature nel controllo di aggiornamento. Il generatore associa le immagini agli indici album correnti e incorpora solo quelle dello storico in uso in `DATA.covers`. L’HTML non contatta servizi esterni.
+- `covers.sync()` riceve da `pipeline.sync_covers()` le righe dello storico, gli alias e le opzioni. In modalità `status` legge soltanto lo stato. Per il download la pipeline acquisisce il blocco dedicato. Con `--covers-only` usa il CSV o SQLite già disponibile e può lavorare mentre aggiorni la dashboard.
+- `covers.embedded()` riceve dal generatore le coppie titolo e artista nell’ordine del report. Restituisce una mappa dagli indici degli album alle miniature Base64, incorporata in `DATA.covers`. Il browser non esegue richieste esterne.
 
-### Coda di download e ripresa
-
-Il modulo `album_covers.py` elabora al massimo due album contemporaneamente. MusicBrainz e Cover Art Archive hanno blocchi e tempi di attesa indipendenti. Ogni servizio riceve una sola richiesta alla volta. Gli intervalli minimi sono rispettivamente 1,2 e 0,5 secondi, il timeout delle operazioni di rete è 10 secondi. Il ritmo di MusicBrainz segue le [indicazioni del servizio](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting).
-
-`schedule` esclude le immagini presenti e, salvo aggiornamento esplicito, le ricerche concluse senza esito negli ultimi sette giorni. Per le voci precedenti senza data usa la data dell’indice. Applica la priorità e poi il limite. Quando il codice del gruppo di pubblicazioni è disponibile, il tentativo parte dal Cover Art Archive. Se manca il fronte del gruppo, restano disponibili i controlli sulle edizioni ufficiali.
-
-`process_queue` aggiorna l’indice ogni dieci esiti, tra i due passaggi e alla fine. Le risposte HTTP 408, 429, 500, 502, 503 e 504 e gli errori di rete danno luogo a un secondo passaggio sul lotto, se il servizio è disponibile. Le attese crescono con gli errori consecutivi dello stesso servizio e tengono conto di `Retry-After` espresso in secondi o come data HTTP. Una risposta valida riporta gradualmente il servizio alla frequenza ordinaria. Un 404 dal Cover Art Archive indica un’immagine assente.
-
-La sospensione scatta dopo sei errori temporanei consecutivi per servizio, su 403 o per una richiesta di attesa superiore a 60 secondi. La scadenza salvata viene rispettata anche al riavvio. I file delle immagini e gli indici vengono sostituiti atomicamente. La durata della ricerca dipende dal numero di edizioni, dalle risposte della rete e dal servizio. La pipeline non richiede ulteriori librerie.
+La pipeline include nel controllo di aggiornamento le impronte delle miniature e dei moduli Python del pacchetto. Il download conserva i nomi dei file, i cataloghi e il formato della coda delle versioni precedenti.
 
 ## Prima dell’importazione
 

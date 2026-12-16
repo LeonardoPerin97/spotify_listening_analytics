@@ -221,6 +221,22 @@ function setupProfileSearch(id) {
     }
   };
 }
+function profileTimeSeries(rows, lo, hi, grain, metric) {
+  const groups = buckets(lo, hi, grain);
+  for (const [day, , ms] of rows) add(groups.get(bucket(day, grain)).v, ms);
+  const trace = seriesTrace(groups, grain, metric);
+  // La scheda mostra le ore sul grafico e anche i minuti nel dettaglio.
+  if (metric === 2) {
+    trace.name = 'Ore';
+    trace.y = trace.y.map((minutes, i) => {
+      trace.customdata[i].push(f2(minutes));
+      return minutes / 60;
+    });
+    trace.hovertemplate =
+      '%{customdata[0]} · %{customdata[1]} gg%{customdata[2]}<br>%{y:,.2f} h · %{customdata[3]} min<extra></extra>';
+  }
+  return { groups, trace };
+}
 function renderArtistProfile(a) {
   const id = state.profileArtist,
     name = DATA.artists[id],
@@ -273,23 +289,28 @@ function renderArtistProfile(a) {
     { wrap: [0, 1, 2], title: 'Profilo · ' + name },
   );
   const g = state.profileAggregation,
-    groups = buckets(a.lo, a.hi, g);
-  const history = artistRows[id],
-    end = lowerBoundDay(history, a.hi + 1);
-  for (let i = lowerBoundDay(history, a.lo); i < end; i++)
-    add(groups.get(bucket(history[i][0], g)).v, history[i][2]);
+    m = state.profileTimeMetric,
+    isTime = m === 2,
+    indicator = isTime ? 'Tempo di ascolto' : metrics[m],
+    { groups, trace } = profileTimeSeries(p.rows, a.lo, a.hi, g, m);
   const timeCard = card(
-    'Tempo di ascolto',
-    controls(choose('profileAggregation', 'Raggruppa per', grainOptions, g)) +
+    'Ascolti nel tempo',
+    controls(
+      choose('profileTimeMetric', 'Indicatore', [[2, 'Tempo di ascolto'], ...metricOptions.slice(0, 2)], m) +
+        choose('profileAggregation', 'Raggruppa per', grainOptions, g),
+    ) +
       plotBox('profileTime') +
       dataTable(
-        'ore_artista',
-        ['Periodo', 'Copertura', 'Giorni', 'Ore', 'Minuti'],
-        [...groups].map(([k, p]) => [k, coverage(p, g), p.days, f2(p.v[2] / 3600000), f2(p.v[2] / 60000)]),
-        name + ' · tempo di ascolto',
+        'ascolti_artista',
+        ['Periodo', 'Copertura', 'Giorni', ...(isTime ? ['Ore', 'Minuti'] : [indicator])],
+        [...groups].map(([k, group]) => [
+          k, coverage(group, g), group.days,
+          ...(isTime ? [f2(group.v[2] / 3600000), f2(group.v[2] / 60000)] : [group.v[m]]),
+        ]),
+        name + ' · ' + indicator,
       ),
     false,
-    'Ore nel periodo selezionato. Il tratteggio indica una copertura parziale.',
+    'Il tratteggio indica i periodi parziali.',
   );
   const peers = p.peers.map(([id, n]) => [DATA.artists[id], fmt(n), pct(n / p.sessions.size)]);
   const companion = card(
@@ -341,29 +362,19 @@ function renderArtistProfile(a) {
   setupProfileSearch(id);
   if (!p.total[0]) return;
   bind('profileMetric', 'profileMetric', Number);
+  bind('profileTimeMetric', 'profileTimeMetric', Number);
   bind('profileAggregation', 'profileAggregation');
-  const r = [...groups.values()];
-  renderPlot(
-    'profileTime',
-    [
-      {
-        ...bar(
-          [...groups.keys()].map(periodText),
-          r.map((p) => p.v[2] / 3600000),
-          'Ore',
-        ),
-        marker: { color: colors[0], pattern: { shape: r.map((p) => (partial(p, g) ? '/' : '')) } },
-        customdata: r.map((p) => [compactPeriodName(p.lo, p.hi), f2(value(p.v, 2)), p.days]),
-        hovertemplate:
-          '%{customdata[0]} · %{customdata[2]} gg<br>%{y:,.2f} h · %{customdata[1]} min<extra></extra>',
-      },
-    ],
-    {
-      height: 270,
-      xaxis: { rangeslider: { visible: r.length > 25 } },
-      yaxis: { title: 'Ore', rangemode: 'tozero' },
-    },
-  );
+  const yaxis = { title: trace.name, rangemode: 'tozero' };
+  if (!isTime) {
+    const peak = Math.max(...trace.y);
+    if (peak <= 5) yaxis.dtick = 1;
+    if (!peak) yaxis.range = [0, 1];
+  }
+  renderPlot('profileTime', [trace], {
+    height: groups.size > 25 ? 320 : 270,
+    xaxis: { rangeslider: { visible: groups.size > 25 } },
+    yaxis,
+  });
 }
 function seedArtists() {
   if (!state.manualArtists) state.selectedArtists = new Set(artistLeaders().ids.slice(0, 3));

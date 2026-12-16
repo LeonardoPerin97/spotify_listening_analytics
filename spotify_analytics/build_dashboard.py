@@ -15,7 +15,7 @@ Plotly: una volta generato funziona offline, anche senza Python o server.
 Non esporta IP, piattaforma o paese. I dati musicali restano comunque personali.
 """
 import argparse
-from . import album_covers, artist_identity
+from . import artist_identity, covers as artwork
 from . import track_identity as identity
 import csv
 import json
@@ -172,7 +172,7 @@ def build_report(data, output):
 
     data = data.copy()
     aliases = data.pop('artistAliases', {})
-    covers = album_covers.embedded(ROOT / 'data/covers', data['albums'], aliases)
+    covers = artwork.embedded(ROOT / 'data/covers', data['albums'], aliases)
     if covers:
         data = dict(data, covers=covers)
         print(f"Copertine incorporate: {len(covers)}")

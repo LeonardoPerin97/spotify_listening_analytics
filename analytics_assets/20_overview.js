@@ -268,7 +268,7 @@ function renderOverview(a) {
   );
   const top = card(
     'Artisti più ascoltati',
-    '<button class="jump" id="openArtistRanking">Classifica →</button>' + rankBars(leaders, 0, 2, a.total[2]),
+    '<button class="jump" id="openArtistRanking">Classifica →</button>' + rankBars(rankItems(leaders, 0, 2, a.total[2], a.lo, a.hi), 0),
     false,
     'Primi cinque per minuti e quota del tempo totale.',
   );

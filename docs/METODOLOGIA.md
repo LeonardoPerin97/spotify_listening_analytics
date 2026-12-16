@@ -168,7 +168,9 @@ Per ogni artista, brano o album si calcolano i tre indicatori. L’ordinamento u
 
 Le entità con valore zero per l’indicatore scelto sono escluse. La quota di una voce è il suo valore diviso per il totale dello stesso indicatore nel periodo. Il denominatore comprende anche le voci fuori dalla Top N.
 
-Top N accetta valori da 1 a 1.000. Il grafico mostra fino a 100 voci, mentre tabella ed esportazione arrivano al numero richiesto o a quello disponibile.
+Top N accetta valori da 1 a 1.000. Il grafico e il PNG mostrano fino a 100 voci. La tabella e il CSV riportano tutte le voci richieste e disponibili.
+
+Nelle classifiche di brani e album, la copertina segue la stessa regola della scheda artista. Per un brano con più edizioni si sceglie l’URI con più riproduzioni nel periodo e poi l’album con più riproduzioni di quell’URI. Le parità si risolvono con la durata ascoltata e poi con l’ascolto più recente. La scelta dell’immagine è indipendente dall’indicatore della classifica. Se manca la miniatura appare un disco. Selezionando il nome dell’artista si apre la scheda corrispondente.
 
 ## Artisti
 
@@ -190,7 +192,9 @@ Le sei schede mostrano tempo, riproduzioni, giorni attivi, brani distinti, album
 
 Se mancano ascolti dell’artista nella selezione, i conteggi sono zero. Le date, il mese di picco e la posizione sono assenti. I riferimenti storici restano consultabili.
 
-Il grafico **Tempo di ascolto** ripartisce le ore dell’artista per anno, trimestre, mese, settimana o giorno, secondo l’aggregazione scelta. La vista iniziale usa gli anni. Si applica sempre il periodo generale, includendo con valore zero gli intervalli senza ascolti. Le settimane vanno da lunedì a domenica e sono etichettate con la data del lunedì. Negli intervalli iniziali e finali contano soltanto i giorni inclusi nel filtro, anche quando il lunedì della settimana precede la selezione. La tabella **Mostra dati** e il CSV usano la stessa aggregazione del grafico.
+Nella scheda artista, **Ascolti nel tempo** mostra inizialmente le ore di ascolto per anno. Dal menu **Indicatore** puoi scegliere fra **Tempo di ascolto**, **Riproduzioni** e **Riproduzioni > 30 s**. Il primo somma la durata di tutti gli ascolti e mostra anche i minuti nel dettaglio. Il secondo conta tutte le riproduzioni di durata positiva. Il terzo conta solo quelle che superano 30 secondi, escludendo quelle di 30 secondi esatti. La scelta è indipendente da **Distribuzione per** nei brani e negli album.
+
+Con **Raggruppa per** puoi scegliere anno, trimestre, mese, settimana o giorno. Si applica sempre il periodo generale, includendo con valore zero gli intervalli senza ascolti. Le settimane vanno da lunedì a domenica e sono etichettate con la data del lunedì. Negli intervalli iniziali e finali contano soltanto i giorni inclusi nel filtro, anche quando il lunedì della settimana precede la selezione. La tabella **Mostra dati**, il CSV e il PNG seguono sia l’indicatore sia il raggruppamento scelti.
 
 Per canzoni e album, la quota divide il valore della voce per il totale dello stesso artista e dello stesso indicatore nel periodo. La vista iniziale usa le riproduzioni. Il riepilogo mostra le prime cinque voci e accorpa le successive. La tabella e il CSV riportano l’intera distribuzione con peso positivo.
 
@@ -243,5 +247,6 @@ Gli identificativi indicano la parte del nome CSV che precede le due date ISO. I
 | Quota Top 10 | Totale dell’indicatore per intervallo | `topShareCard` | `quota_top10` |
 | Jaccard % | Unione delle presenze nei due anni | `jaccard` | `jaccard_coppie` |
 | Posizione e quota % | Tutte le voci del periodo, anche fuori Top N | `ranking`, `topPeriods` | `classifica`, `top10_per_periodo` |
+| Ascolti nel tempo | Riproduzioni dell’artista nel periodo | `profileTimeSeries` | `ascolti_artista` |
 | Compresenze % | Sessioni dell’artista nel filtro | `profileStats` | `artisti_stesse_sessioni` |
 | Intensità e costanza | Giorni dell’artista e settimane con musica | `artistPatterns` | `intensita_costanza_artisti` |

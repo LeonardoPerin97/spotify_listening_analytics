@@ -123,6 +123,7 @@ const state = {
   consistencyThreshold: 50,
   profileArtist: allArtistOrder[0],
   profileMetric: 0,
+  profileTimeMetric: 2,
   profileAggregation: 'year',
   artistMetric: 2,
   artistAggregation: 'month',

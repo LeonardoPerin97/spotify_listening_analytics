@@ -28,6 +28,8 @@ def verify(page, demo):
     assert e("document.querySelectorAll('.headline .kpi').length") == 6
     assert page.locator('.overview-summary .entity-icon').count()==3
     assert page.locator('.artist-link svg').count()==0
+    assert page.locator('.leaders .artist-link').count() > 0
+    assert 'undefined' not in page.inner_text('#panel')
     assert e("[...document.querySelectorAll('.entity-kpi b')].every((el,i)=>el.textContent===fmt(analyse(0,lastIndex).maps[i].size))")
     count = e('DATA.events.filter(r=>r[2]>30000).length')
     assert e('analyse(0,lastIndex).total[1]') == count
@@ -242,6 +244,21 @@ def verify(page, demo):
     assert page.locator('#rankingChart li').count()==25
     c('#rankingEntity-1')
     assert e('state.rankingEntity===1')
+    for entity in ('1','2'):
+        c('#rankingEntity-' + entity)
+        assert page.locator('#rankingChart .album-art').count()==25
+        assert page.locator('#rankingChart .album-sub .artist-link').count()==25
+        assert e('''[...document.querySelectorAll('#rankingChart img')].every(im =>
+            im.src.startsWith('data:image/webp;base64,'))''')
+        assert 'undefined' not in page.inner_text('#rankingChart')
+        with page.expect_download() as download:
+            c('#rankingPng')
+        assert download.value.path().read_bytes().startswith(b'\x89PNG')
+    page.locator('#rankingChart .artist-link').first.click()
+    assert page.is_visible('#profileQuery')
+    c('#backToSource')
+    assert e('state.rankingEntity===2')
+    c('#rankingEntity-1')
     assert page.input_value('#rankingSize')=='25'
     page.press('#rankingSize','Enter')
     assert page.locator('#rankingChart li').count()==25
@@ -289,6 +306,24 @@ def verify(page, demo):
         const below = controls.nextElementSibling.getBoundingClientRect();
         return Math.abs(field.top-above.bottom-17)<0.01 && Math.abs(below.top-field.bottom)<0.01;
     }''')
+    assert page.input_value('#profileTimeMetric') == '2'
+    select('#profileAggregation', 'month')
+    for metric in ['0', '1', '2']:
+        select('#profileTimeMetric', metric)
+        assert page.input_value('#profileMetric') == '0'
+        assert page.input_value('#profileAggregation') == 'month'
+        assert e("""() => {
+            const m = state.profileTimeMetric, trace = $('profileTime').data[0];
+            const rows = artistRows[state.profileArtist].filter(r => state.lo <= r[0] && r[0] <= state.hi);
+            const expected = rows.reduce((a, r) => a + (m === 2 ? r[2] / 3600000 : +(m === 0 || r[2] > 30000)), 0);
+            const data = datasets.get('ascolti_artista');
+            return trace.name === (m === 2 ? 'Ore' : metrics[m]) &&
+                Math.abs(trace.y.reduce((a, b) => a + b, 0) - expected) < 1e-7 &&
+                data.headers.at(-1) === (m === 2 ? 'Minuti' : metrics[m]) &&
+                data.rows.length === trace.y.length &&
+                (m === 2 || data.rows.every((row, i) => row.at(-1) === trace.y[i]));
+        }""")
+    select('#profileAggregation', 'year')
     assert not page.locator('#profileSongs, #peerDetails').count()
     for metric in ['1', '2', '0']:
         select('#profileMetric', metric)

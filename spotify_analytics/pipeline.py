@@ -8,7 +8,7 @@ Avvio:
     python run_pipeline.py --no-open
 """
 import argparse
-from . import album_covers, artist_identity
+from . import artist_identity, covers as artwork
 from . import track_identity as identity
 import importlib.metadata
 import shutil
@@ -21,6 +21,7 @@ import tempfile
 import webbrowser
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Optional
 
 from . import build_dashboard as dashboard
 from . import prepare_history as preparation
@@ -91,14 +92,43 @@ def pipeline_lock(path):
                 fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
-def run_pipeline(input_path=None, force=False, timezone='Europe/Rome', covers=None, artist=None, limit=None):
+def sync_covers(source: Path, covers: str, artist: Optional[str] = None, limit: Optional[int] = None,
+                commons: bool = False, standalone: bool = False, wikidata: bool = False) -> None:
+    """Legge source e passa modalità, artista, limite e fonti al gestore delle copertine.
+
+    standalone consente il download separato. status è di sola lettura. Solleva
+    FileNotFoundError se mancano i dati e RuntimeError per un download concorrente.
+    """
+    if not source.is_file():
+        raise FileNotFoundError('Prepara i dati con python run_pipeline.py prima di usare questa opzione.')
+    folder = ROOT / 'data' / 'covers'
+
+    def run() -> None:
+        """Applica gli alias dei nomi e inoltra al gestore le righe dello storico."""
+        aliases = artist_identity.resolve(
+            ((r[4], r[2]) for _, r in dashboard.read_rows(source)), ROOT / 'data' / 'processed')
+        artwork.sync(folder, dashboard.read_rows(source), covers, artist, limit,
+                     aliases=aliases, commons=commons, standalone=standalone, wikidata=wikidata)
+    if covers == 'status':
+        run()
+    else:
+        folder.mkdir(parents=True, exist_ok=True)
+        with pipeline_lock(folder / '.download.lock'):
+            run()
+
+
+def run_pipeline(input_path=None, force=False, timezone='Europe/Rome', covers=None, artist=None,
+                 limit=None, commons=False, covers_only=False, wikidata=False):
+    if covers == 'status' or covers_only:
+        sync_covers(dashboard.default_input(), covers, artist, limit, commons, standalone=True, wikidata=wikidata)
+        return None
     reports = ROOT / 'reports'
     reports.mkdir(parents=True, exist_ok=True)
     with pipeline_lock(reports / '.pipeline.lock'):
-        return update_dashboard(input_path, force, timezone, covers, artist, limit)
+        return update_dashboard(input_path, force, timezone, covers, artist, limit, commons, wikidata)
 
 
-def update_dashboard(input_path, force, timezone, covers, artist, limit):
+def update_dashboard(input_path, force, timezone, covers, artist, limit, commons=False, wikidata=False):
     raw = input_path.resolve() if input_path is not None else ROOT / 'data' / 'raw'
     report = ROOT / 'reports' / 'spotify_dashboard.html'
     state_path = report.parent / '.pipeline_state.json'
@@ -136,7 +166,7 @@ def update_dashboard(input_path, force, timezone, covers, artist, limit):
     artist_audit = report.with_name(artist_identity.AUDIT)
     profiles = processed / artist_identity.PROFILES
     credits = processed / identity.CREDITS
-    deps = [package / 'build_dashboard.py', identity_module, Path(album_covers.__file__),
+    deps = [package / 'build_dashboard.py', identity_module, *sorted(Path(artwork.__file__).parent.glob('*.py')),
             Path(artist_identity.__file__), *common,
             *[p for p in assets.iterdir() if p.suffix in ('.html', '.css', '.js')]]
     if profiles.is_file():
@@ -163,9 +193,7 @@ def update_dashboard(input_path, force, timezone, covers, artist, limit):
             prepared = state.get('prepared', {})
         if covers:
             try:
-                aliases = artist_identity.resolve(
-                    ((r[4], r[2]) for _, r in dashboard.read_rows(source)), processed)
-                album_covers.sync(cache, dashboard.read_rows(source), covers, artist, limit, aliases=aliases)
+                sync_covers(source, covers, artist, limit, commons, wikidata=wikidata)
             except (OSError, ImportError, RuntimeError) as exc:
                 print(f'Copertine non aggiornate: {exc}. Controlla rete e dipendenze.')
         deps.extend((cache / 'images').glob('*.webp'))
@@ -214,17 +242,49 @@ def main(argv=None):
     parser.add_argument('--force', action='store_true', help='Rigenera usando i dati disponibili')
     parser.add_argument('--no-open', action='store_true', help='Aggiorna senza aprire il browser')
     parser.add_argument('--timezone', default='Europe/Rome', help='Fuso IANA della dashboard')
-    parser.add_argument('--covers', choices=('quick', 'all', 'update'),
-                        help='Scarica copertine: primi 50 album, intero catalogo o nuovi e mancanti')
+    parser.add_argument('--covers', choices=('quick', 'all', 'update', 'top', 'resume', 'status', 'retry'),
+                        help='quick (Top 50), top N, all, update, resume, status oppure retry')
+    parser.add_argument('--covers-only', action='store_true',
+                        help='Usa i dati già elaborati e scarica le copertine senza rigenerare il report')
+    parser.add_argument('--wikidata', action='store_true',
+                        help='Usa Wikidata e Cover Art Archive senza interrogare MusicBrainz, anche con resume')
+    parser.add_argument('--commons', action='store_true',
+                        help='Se manca il fronte su Cover Art Archive, consulta anche Wikidata e Wikimedia Commons')
+    parser.add_argument('--top-count', type=int, help=argparse.SUPPRESS)
     parser.add_argument('--artist', help='Limita la ricerca delle copertine a un artista')
     parser.add_argument('--limit', type=int, help='Numero massimo di ricerche in questa esecuzione')
+    # Accetta --covers top 500 mantenendo libero il percorso facoltativo dello ZIP.
+    argv = list(sys.argv[1:] if argv is None else argv)
+    for i, arg in enumerate(argv):
+        if arg == '--covers=top' or (arg == 'top' and i > 0 and argv[i-1] == '--covers'):
+            argv.insert(i+1, '--top-count')
+            break
     args = parser.parse_args(argv)
-    if (args.artist or args.limit is not None) and not args.covers:
-        parser.error('--artist e --limit richiedono --covers')
+    if (args.artist or args.limit is not None or args.covers_only or args.commons) and not args.covers:
+        parser.error('--artist, --limit, --covers-only e --commons richiedono --covers')
+    if args.wikidata and (not args.covers or args.covers == 'status'):
+        parser.error('--wikidata richiede una ricerca o la ripresa di un lotto')
+    if args.covers == 'top':
+        if not args.top_count or args.top_count < 1:
+            parser.error('Specifica quanti album selezionare, per esempio --covers top 500')
+        args.covers = f'top:{args.top_count}'
+    elif args.top_count is not None:
+        parser.error('Usa --covers top N')
     if args.limit is not None and args.limit < 1:
         parser.error('--limit deve essere positivo')
+    if (args.covers_only or args.covers == 'status') and (args.input or args.force):
+        parser.error('Il download separato e lo stato usano i dati già elaborati. Esegui prima la pipeline.')
+    if args.covers in ('resume', 'status') and (args.limit or args.commons):
+        parser.error('Usa --limit o --commons soltanto quando avvii un nuovo lotto')
+    if args.covers == 'resume' and args.artist:
+        parser.error('La ripresa riutilizza il filtro artista del lotto interrotto')
     try:
-        report = run_pipeline(args.input, args.force, args.timezone, args.covers, args.artist, args.limit)
+        report = run_pipeline(args.input, args.force, args.timezone, args.covers, args.artist, args.limit,
+                              args.commons, args.covers_only, args.wikidata)
+        if report is None:
+            return
+    except ImportError as exc:
+        parser.exit(2, f'Dipendenza mancante: {exc}. Esegui python -m pip install -r requirements.txt\n')
     except subprocess.CalledProcessError as exc:
         parser.exit(exc.returncode, 'Esecuzione interrotta. Correggi l’errore della fase indicata e riesegui il comando.\n')
     except (OSError, ValueError, RuntimeError) as exc:

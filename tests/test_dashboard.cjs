@@ -59,6 +59,20 @@ check('Durata oltre 30 secondi', () => {
   assert.equal(artistLeaders().ids.length, 0);
   assert.equal(profileStats(analyse(365, 365), 0).total[1], 0);
 });
+check('Ascolti nel tempo nella scheda artista', () => {
+  const p = profileStats({ lo: 0, hi: lastIndex }, 0);
+  for (const [grain] of grainOptions) {
+    for (const metric of [2, 0, 1]) {
+      const { trace, groups } = profileTimeSeries(p.rows, 0, lastIndex, grain, metric);
+      assert.equal(trace.y.length, groups.size);
+      assert.equal(trace.y.at(-1), 0);
+      near(trace.y.reduce((a, b) => a + b, 0), [3, 2, 0.05][metric]);
+    }
+  }
+  const exact = profileStats({ lo: 365, hi: 365 }, 0);
+  assert.equal(profileTimeSeries(exact.rows, 365, 365, 'month', 1).trace.y[0], 0);
+  assert.equal(profileTimeSeries(exact.rows, 365, 365, 'month', 0).trace.y[0], 1);
+});
 check('Due giorni', () => {
   assert.equal(a.total.join(), '2,1,100000');
   near(value(a.total, 2) / a.daily.length, 5 / 6);
@@ -305,5 +319,21 @@ check('Copertina per URI, parità, filtro e serie aggregate', () => {
   assert.equal(stats(events.slice(1)).album, 0);
   assert.equal(stats([events[1], events[2]]).album, 1);
   assert.equal(stats([events[1], [365, 0, 1000, 0, 0, 0, 0, 1]]).album, 0);
+});
+check('Classifiche con miniature e Panoramica', () => {
+  const b = analyse(0, lastIndex);
+  DATA.covers = {0: 'QUJD'};
+  for (const e of [0,1,2]) {
+    const rows = ranking(b.maps[e], e, 0, 5);
+    const items = rankItems(rows, e, 0, b.total[0], b.lo, b.hi);
+    const html = rankBars(items, e);
+    assert.ok(!html.includes('undefined'));
+    assert.equal(items[0].width, 1);
+    assert.equal(items[0].artistId, DATA.artists.indexOf(items[0].artist));
+    assert.equal(html.includes('data:image/webp;base64,QUJD'), e !== 0);
+    assert.equal(html.includes('album-art'), e !== 0);
+    assert.ok(html.includes('data-profile='));
+  }
+  delete DATA.covers;
 });
 console.log(count + ' gruppi superati');

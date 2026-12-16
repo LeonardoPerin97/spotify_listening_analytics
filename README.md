@@ -2,15 +2,13 @@
 
 Esplora la tua cronologia estesa di Spotify in una pagina interattiva che funziona offline. Python prepara l’archivio e genera il file. Per consultarlo basta un browser recente.
 
-## Aprire la dashboard
+## Aprire e aggiornare la dashboard
 
-Estrai lo ZIP in una cartella nuova. Apri **reports/spotify_dashboard.html** con un doppio clic. La pagina è pronta e funziona offline.
+Se hai già un progetto, estrai i file dell’aggiornamento nella cartella che contiene `run_pipeline.py`, mantenendo le sottocartelle. Conserva `data/`, `reports/` e la cartella nascosta `.git/`. Poi esegui `python run_pipeline.py`. Il programma riutilizza le miniature disponibili in `data/covers/`.
 
-Questo archivio personale comprende i JSON originali, i dati elaborati, le copertine disponibili e i registri di brani e artisti. Tienilo privato. Se il tuo progetto locale ha altre copertine, puoi conservarle nella cartella `data/covers/`. Il collegamento a GitHub rimane nella cartella originale.
+Per consultare un report già generato, apri `reports/spotify_dashboard.html` con un doppio clic. La pagina funziona offline. Conserva sul tuo computer i JSON, i dati elaborati, le copertine e i report personali.
 
-## Rigenerare la dashboard con Python (facoltativo)
-
-Se hai già il file **spotify_dashboard.html**, aprilo direttamente nel browser. Per rigenerarlo, estrai il progetto ed esegui i comandi dalla cartella che contiene `run_pipeline.py`.
+## Prima installazione
 
 1. Installa Python 3.9 o successivo. La versione usata nelle verifiche è Python 3.12. Consigliamo un ambiente virtuale.
 
@@ -64,7 +62,9 @@ Per unire le edizioni devono coincidere anche l’artista dell’album e i nomi 
 
 La [guida al riconoscimento dei brani](docs/IDENTITA_BRANI.md) spiega come leggere il registro, aggiungere nuovi crediti e verificare le separazioni.
 
-## Copertine nella scheda artista
+## Copertine nelle classifiche e nella scheda artista
+
+In **Classifiche** seleziona **Album** o **Brani**. Accanto alla posizione trovi la copertina, il titolo e il nome dell’artista. Seleziona il nome per aprire la scheda. Anche il PNG della classifica include le miniature.
 
 Apri **Artisti → Scheda artista**. Ogni brano mostra la copertina e il titolo dell’album. Se le date selezionate comprendono più anni, trovi anche gli ascolti anno per anno. La barra orizzontale confronta il totale con la prima posizione della stessa classifica. Il verde scuro evidenzia l’anno migliore di ogni brano. Il filtro del periodo e **Distribuzione per** aggiornano anche i grafici annuali.
 
@@ -72,48 +72,28 @@ Per ciascun brano si usa l’edizione con più riproduzioni nel periodo. A parit
 
 La dashboard è autonoma. Il comando abituale `python run_pipeline.py` incorpora le miniature già disponibili e funziona senza Internet. Se manca un’immagine, compare un’icona a forma di disco.
 
-### Primo download
+### Scaricare e aggiornare le copertine
 
-Dopo aver aggiornato il progetto esegui questi comandi nella cartella che contiene `run_pipeline.py`. Il secondo cerca le copertine dei 50 album con più riproduzioni e apre la dashboard al termine.
-
-```powershell
-python -m pip install -r requirements.txt
-python run_pipeline.py --covers quick
-```
-
-| Obiettivo | Comando |
-| --- | --- |
-| Cercare gli album di un solo artista | `python run_pipeline.py --covers all --artist "Opeth"` |
-| Elaborare al massimo 100 album per volta | `python run_pipeline.py --covers all --limit 100` |
-| Scorrere tutto lo storico, dal più ascoltato | `python run_pipeline.py --covers all` |
-| Cercare i nuovi album e riprovare quelli senza immagine | `python run_pipeline.py --covers update` |
-
-### Se il download è lento o si interrompe
-
-Per procedere a lotti, esegui dalla radice del progetto
+Dalla cartella del progetto, dopo aver preparato lo storico, puoi cercare le copertine dei primi 500 album per riproduzioni. Il secondo comando incorpora le nuove immagini nel report.
 
 ```powershell
-python run_pipeline.py --covers all --limit 25
+python run_pipeline.py --covers top 500 --covers-only
+python run_pipeline.py
 ```
 
-Ripeti lo stesso comando per il lotto successivo. Il limite si riferisce agli album distinti, quindi il numero di richieste può essere maggiore. Se ti interessano solo i primi 50 album usa `python run_pipeline.py --covers quick`. Per avviare subito la dashboard con le immagini già salvate usa `python run_pipeline.py`.
+Per controllare l’avanzamento usa `python run_pipeline.py --covers status`. Puoi interrompere il download con Ctrl+C e riprenderlo con `python run_pipeline.py --covers resume --covers-only`.
 
-- Le copertine già valide si conservano. La ricerca dà precedenza agli album mai tentati e poi a quelli provati meno di recente. Una ricerca senza corrispondenze viene ripetuta dopo sette giorni. Con `--covers update` puoi anticiparla. Se vuoi riprovare solo gli album di un artista aggiungi `--artist "Opeth"`.
-- Il programma può scaricare un’immagine mentre identifica un altro album. Attende almeno 1,2 secondi fra le richieste a MusicBrainz. Se conosce già il codice dell’album prova direttamente la copertina.
-- Gli errori temporanei passano in fondo al lotto per un solo tentativo aggiuntivo. Se il servizio rallenta, la pausa aumenta. Il terminale segnala le attese prolungate ogni dieci secondi.
-- Se un servizio risponde con 403, richiede più di 60 secondi di attesa o fallisce sei volte di seguito, viene sospeso per il resto dell’esecuzione. Le altre operazioni possibili proseguono. Rispetta il tempo indicato prima di ripetere il comando. L’orario di ripresa è conservato in `data/covers/pauses.json`.
-- Premi **Ctrl+C** una volta per concludere il download e passare alla dashboard. Le immagini sono scritte appena disponibili. Il programma aspetta la conclusione delle richieste in corso e salva l’indice. Se la pagina era già aperta, ricaricala.
+**Se MusicBrainz continua a rispondere con HTTP 503**, premi Ctrl+C una volta e attendi il salvataggio. Riprendi lo stesso lotto senza interrogare MusicBrainz.
 
-Per un archivio di migliaia di album la prima ricerca completa può richiedere ore. I comandi per le copertine sono facoltativi.
+```powershell
+python run_pipeline.py --covers resume --wikidata --covers-only
+```
 
-### Dati inviati e immagini mancanti
+L’opzione `--wikidata` vale per il singolo avvio. Entrambe le modalità usano Cover Art Archive per le immagini. A fine download esegui `python run_pipeline.py` e ricarica la dashboard se era già aperta.
 
-Solo con `--covers` lo script invia artista e titolo dell’album a [MusicBrainz](https://musicbrainz.org/) e chiede la miniatura al [Cover Art Archive](https://coverartarchive.org/) tramite l’identificativo trovato. Date, durata, numero di ascolti e file Spotify restano sul computer. Non servono chiavi API. Una copertina può rappresentare un’edizione diversa. In caso di risultati ambigui o mancanti rimane l’icona.
+La ricerca online è facoltativa. A seconda della fonte invia nomi degli artisti, titoli degli album, identificativi o nomi dei file. Le date, i conteggi e le durate restano sul computer. Conserva localmente la cartella `data/covers/`, esclusa da Git.
 
-Le immagini in `data/covers/images/` sono WebP fino a 128 × 128 pixel. `covers.json` conserva l’indice delle ricerche. `missing_covers.csv` elenca gli album ancora scoperti nell’ultima selezione e il nome di file previsto. Per aggiungere una miniatura personale, salva un WebP di dimensioni analoghe e inferiore a 100 kB nella cartella delle immagini con il nome indicato, poi esegui `python run_pipeline.py`. Il report cresce con il numero delle immagini incorporate.
-
-La cartella `data/covers/` è esclusa da Git. Conserva il report personale e le copertine sul tuo computer. Pubblica solo i sorgenti.
-
+Nella [guida alle copertine](docs/COPERTINE.md) trovi tutti i comandi, le regole di abbinamento, le immagini personali, la gestione delle pause e la mappa del codice.
 
 ## Come leggere la dashboard
 
@@ -164,6 +144,7 @@ In `data/processed/` trovi `streaming_history_musicale.csv`, `streaming_history_
 
 - [Identità degli artisti](docs/IDENTITA_ARTISTI.md)
 - [Identità dei brani](docs/IDENTITA_BRANI.md)
+- [Copertine degli album](docs/COPERTINE.md)
 - [Metodologia e formule](docs/METODOLOGIA.md)
 - [Architettura, dati e modifiche al codice](docs/ARCHITETTURA_E_FUNZIONI.md)
 - [Interfaccia e accessibilità](docs/INTERFACCIA.md)

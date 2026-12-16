@@ -55,7 +55,15 @@ In JavaScript si controllano la somma delle colonne annuali e la scelta della co
 
 I test in `tests/test_artist_identity.py` coprono il confronto tra profili verificati, gli URI condivisi, i conflitti tra più grafie, gli archivi non validi e la protezione del CSV. I test di integrazione controllano la rigenerazione dei due registri e la conservazione dei dati originali. Una prova sulle copertine controlla il riuso della miniatura di una grafia precedente senza accesso alla rete.
 
-Le prove del download usano risposte simulate. Coprono tre risposte 503 seguite dal recupero di tutte le otto immagini del lotto, la sospensione dopo sei timeout, la persistenza di una pausa HTTP 429 tra due avvii, il riuso dell’identificativo dell’album e la sovrapposizione di una ricerca con un download. Controllano anche che lo stesso servizio riceva una sola richiesta alla volta e che un lotto con limite non ricominci dalle stesse voci in errore. Queste prove non misurano la velocità dei servizi reali.
+Le prove del download in `test_album_covers.py` e `test_cover_jobs.py` usano servizi simulati. Controllano la ripresa dopo sei 503, il rispetto di attese di 300 secondi, l’arresto dopo errori persistenti e il salvataggio delle pause lunghe. Verificano la ripresa delle pagine di una discografia, il rifiuto degli abbinamenti ambigui, la provenienza delle immagini, il recupero dei lotti interrotti e la lettura dello stato senza richieste. Queste prove non misurano la velocità dei servizi reali.
+
+I test in `test_wikidata_covers.py` simulano la ripresa con MusicBrainz in pausa, il successivo ritorno alla ricerca ordinaria, le ambiguità, le risposte vuote e i 404 con ID già noto. Controllano che la modalità alternativa non contatti MusicBrainz, che la richiesta dei cataloghi escluda titoli e dati di ascolto e che la stima del tempo si fermi in presenza di errori.
+
+I test in `test_cover_compatibility.py` verificano le funzioni pubbliche del pacchetto, il nome esatto di una miniatura con accenti, il riuso tramite alias e la ripresa di un lotto con l’ultima riga del registro troncata. Verificano anche la lettura delle pause senza modificare i file e la conversione proporzionale alla dimensione impostata in `config.py`. La [guida alle copertine](COPERTINE.md) indica come eseguire le sole prove di questi moduli.
+
+Il test del browser verifica miniature e collegamenti nelle classifiche di brani e album, il ritorno dalla scheda artista, l’esportazione PNG, le dimensioni su schermi piccoli e la Top 5 in Panoramica. Il test JavaScript confronta anche le regole per le edizioni e gli indicatori della scheda artista.
+
+**Verifica del 16 dicembre 2026.** Dopo la riorganizzazione di `spotify_analytics/covers/` sono passati 92 test Python e 25 gruppi di test JavaScript. In Chromium 158 sono state verificate offline la demo e la dashboard dello storico esteso. Con gli stessi dati e le stesse miniature, l’HTML rigenerato e l’output di `--covers status` sono identici byte per byte ai risultati precedenti.
 
 **Verifica del 15 dicembre 2026.** Superati 71 test Python e 23 gruppi di test JavaScript. Percorso offline completato su demo e storico esteso in Chromium 158. I due formati dello stesso import hanno prodotto pagine HTML identiche. Le prove precedenti sono riportate sotto con la rispettiva data.
 
