@@ -8,6 +8,7 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from . import cache, config, paths
+from .album_choice import CATALOG
 
 RULES = "track_albums.csv"
 
@@ -33,9 +34,10 @@ def dependencies(folder: Path) -> Iterator[Path]:
                 print(f"Immagine ignorata · {category}/{path.name} · percorso atteso {category}/Artista/Titolo{path.suffix}")
         yield from files(root)
     yield from artist_files(folder)
-    rules = folder / RULES
-    if rules.is_file():
-        yield rules
+    for name in (RULES, CATALOG):
+        path = folder / name
+        if path.is_file():
+            yield path
 
 
 def artist_files(folder: Path) -> Iterator[Path]:
@@ -194,8 +196,9 @@ def album_rules(folder, tracks, albums, aliases, covers):
     for song, targets in proposed.items():
         if len(targets) > 1:
             print(f"{RULES} · più album indicati per {tracks[song][1]} · scelta automatica")
-        elif (album := next(iter(targets))) in covers:
-            result[song] = album
         else:
-            print(f"{RULES} · copertina assente per {albums[album][0]} · scelta automatica")
+            album = next(iter(targets))
+            result[song] = album
+            if album not in covers:
+                print(f"{RULES} · copertina assente per {albums[album][0]} · mantengo l’immagine del periodo")
     return result

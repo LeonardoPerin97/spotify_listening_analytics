@@ -176,25 +176,27 @@ class Client:
         raw = self.get(f"{base}{mbid}/front-{cfg.FRONT_SIZE}")
         return thumbnail(raw) if raw else None
 
-    def lookup(self, artist: str, album: str, mbid: str | None = None) -> tuple[str | None, bytes | None]:
+    def lookup(self, artist: str, album: str, mbid: str | None = None, *,
+               metadata: Record | None = None) -> tuple[str | None, bytes | None]:
         """Cerca per artista e titolo, poi per edizione ufficiale. Riusa il gruppo mbid se noto.
 
+        Se fornito, metadata raccoglie il formato del gruppo per questa sola ricerca.
         Restituisce gruppo e WebP, anche parzialmente assenti. Propaga gli errori di
         rete e formato, allegando l'ID trovato per evitare una nuova ricerca.
         """
         prefix = "artist:" + quoted(artist) + " AND "
         if not mbid and self.catalog:
-            mbid = self.catalog.find(self, artist, album)
+            mbid = self.catalog.find(self, artist, album, metadata)
         elif not mbid:
             groups = self.search(cfg.MB, prefix + "releasegroup:" + quoted(album), cfg.GROUP_LIMIT)
-            mbid = match(groups, artist, album)
+            mbid = match(groups, artist, album, metadata)
         try:
             if mbid:
                 raw = self.front(mbid)
                 if raw:
                     return mbid, raw
             results = self.search(cfg.MB_RELEASE, prefix + "release:" + quoted(album), cfg.RELEASE_LIMIT)
-            mbid, ids = editions(results, artist, album, mbid)
+            mbid, ids = editions(results, artist, album, mbid, metadata)
             for rid in ids:
                 raw = self.front(rid, edition=True)
                 if raw:
@@ -227,6 +229,8 @@ def fetch(
     """
     mbid = known_id(previous)
     extra: Record = {}
+    if mbid and previous.get("release_type"):
+        extra["release_type"] = previous["release_type"]
     try:
         recent_miss = (
             previous.get("status") == "missing"
@@ -246,12 +250,15 @@ def fetch(
                 return Result(None, metadata={"reason": "nessun identificativo univoco su Wikidata"})
             # lookup cercherebbe altre edizioni su MusicBrainz dopo un 404.
             raw = client.front(mbid)
+        elif isinstance(client, Client):
+            mbid, raw = client.lookup(artist, album, mbid, metadata=extra)
         else:
             mbid, raw = client.lookup(artist, album, mbid) if mbid else client.lookup(artist, album)
         if not raw and commons and isinstance(client, Client) and mbid:
             extra["stage"] = "commons"
             raw, source = commons_image(client.wiki, mbid)
-            extra = source or {"commons_checked": True}
+            extra.pop("stage")
+            extra.update(source or {"commons_checked": True})
         return Result(mbid, image=raw, metadata=extra)
     except (
         OSError,

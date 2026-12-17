@@ -19,7 +19,7 @@ Per ogni titolo la dashboard prepara una copia da usare solo per il confronto. I
 
 Una corrispondenza tra titoli avvia gli altri controlli. Con artisti accreditati differenti, per esempio, le edizioni restano separate.
 
-**Grafia visibile.** Per ciascun gruppo si mostra il titolo originale dell’URI con più riproduzioni positive nell’intero storico. A parità prevalgono il tempo totale ascoltato, l’ultima riproduzione e infine l’ordine delle righe. Il nome rimane stabile quando si cambia periodo. La copertina segue di norma l’URI prevalente nel periodo selezionato. Le [preferenze personali](COPERTINE.md#immagini-personali) valgono per tutto il gruppo di URI. Per esempio, la riga dei Linkin Park in `track_albums.csv` associa *The Emptiness Machine* a *From Zero* quando la copertina è disponibile. Cambia solo la miniatura. Gli ascolti restano attribuiti all’album originale di ciascun evento.
+**Grafia visibile.** Per ciascun gruppo si mostra il titolo originale dell’URI con più riproduzioni positive nell’intero storico. A parità prevalgono il tempo totale ascoltato, l’ultima riproduzione e infine l’ordine delle righe. Il nome rimane stabile quando si cambia periodo. La [scelta dell’album di riferimento](COPERTINE.md#album-di-riferimento) è successiva al raggruppamento. In mancanza di un riferimento, la copertina segue l’URI prevalente nel periodo selezionato. Le [preferenze personali](COPERTINE.md#immagini-personali) valgono per tutto il gruppo di URI. Per esempio, la riga dei Linkin Park in `track_albums.csv` associa *The Emptiness Machine* a *From Zero* quando la copertina è disponibile. Il sottotitolo riporta l’album anche quando la sua miniatura manca. Gli ascolti restano attribuiti all’album originale di ciascun evento.
 
 ## Come controllare un brano
 
@@ -62,7 +62,7 @@ L’identità del brano è comune a tutte le sezioni e resta fissa quando cambi 
 
 - **Panoramica e Classifiche** contano le edizioni unite una volta sola e sommano riproduzioni, ascolti oltre 30 secondi e minuti effettivi.
 - **Diversità** usa il primo ascolto di qualunque edizione. Se ascolti il singolo a dicembre e la versione album a gennaio, quella di gennaio è un riascolto anche selezionando il solo mese di gennaio. Lo stesso criterio vale per frequenze, scoperte, quota Top 10 e somiglianza tra anni.
-- **Scheda artista** somma le edizioni anche nelle colonne annuali. Per copertina e sottotitolo si sceglie l’URI con più riproduzioni positive per l’artista nel periodo, poi l’album più riprodotto di quell’URI. In entrambi i passaggi le parità si risolvono con il tempo totale ascoltato, poi l’ascolto più recente e infine l’ordine delle righe. Cambiare indicatore lascia invariata la scelta per lo stesso brano. Cambiare periodo può cambiarla. Se manca la miniatura compare l’icona del disco.
+- **Scheda artista** somma tutte le edizioni anche nelle colonne annuali. Il sottotitolo e la copertina privilegiano l’album di riferimento sull’intero storico. La scelta è indipendente dall’indicatore selezionato. In assenza di una copertina per l’album scelto, viene mantenuta l’immagine dell’edizione prevalente nel periodo.
 - **Sessioni, artisti e album** conservano gli eventi originari. Le unioni non modificano il totale delle riproduzioni, la durata complessiva o i giorni attivi.
 
 ## Aggiornare i dati

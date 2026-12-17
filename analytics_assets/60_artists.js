@@ -61,8 +61,8 @@ function artistSelectionChanged(rebuild = true, manual = true) {
 function timelineSwitch() {
   return segmented('timelineView', [['general', 'Ascolti nel tempo'], ['comparison', 'Confronto tra artisti']], 'Vista temporale');
 }
-// La metrica modifica le colonne annuali. La copertina segue sempre le
-// riproduzioni del periodo, prima per URI e poi per album di quell'URI.
+// Il calcolo per periodo resta disponibile quando manca una preferenza o la sua immagine.
+// Le colonne annuali includono sempre tutte le edizioni del gruppo.
 function trackBreakdown(items, rows, lo, hi, metric) {
   const start = calendar[lo].year;
   const years = Array.from({ length: calendar[hi].year - start + 1 }, (_, i) => start + i);
@@ -96,10 +96,14 @@ function trackBreakdown(items, rows, lo, hi, metric) {
   return { years, series, max };
 }
 
-// Preferenza visiva per il brano. Album di provenienza, URI e conteggi restano invariati.
-function trackCover(id, album) {
-  const preferred = DATA.trackCoverAlbums?.[id];
-  return DATA.covers?.[preferred] ? preferred : album;
+// Il riferimento è stabile. Solo l’immagine ripiega sull’edizione del periodo se manca.
+function referenceAlbum(id, periodAlbum) {
+  return DATA.trackCoverAlbums?.[id] ?? DATA.trackReferenceAlbums?.[id] ?? periodAlbum;
+}
+
+function trackCover(id, periodAlbum) {
+  const preferred = referenceAlbum(id, periodAlbum);
+  return DATA.covers?.[preferred] ? preferred : periodAlbum;
 }
 
 function albumImage(id, trackId) {
@@ -145,12 +149,13 @@ function profileDistribution(p, entity, metric, period) {
   const heading = years.length ? `<div class="by-year">${esc(metrics[metric])} per anno<div class="year-ticks">${ticks}</div></div>` : '';
   const shown = n => `<span class="album-value">${labelValue(metric === 2 ? n / 60000 : n, metric)}${metric === 2 ? ' min' : ''} <span>·</span> ${pct(n / p.total[metric])}</span>`;
   const bars = top.map(([id, v], i) => {
-    const n = v[metric], album = songs ? info.series.get(id).album : id;
+    const n = v[metric], periodAlbum = songs ? info.series.get(id).album : id;
+    const album = songs ? referenceAlbum(id, periodAlbum) : id;
     const title = songs && DATA.trackDetails?.[id] === DATA.albums[album][0]
       ? DATA.tracks[id][1] : displayName(id);
     const subtitle = songs ? `<div class="album-sub">${esc(DATA.albums[album][0])}</div>` : '';
     return `<li class="album-item">
-      <span class="album-rank">${i + 1}</span>${albumImage(songs ? trackCover(id, album) : album, songs ? id : undefined)}
+      <span class="album-rank">${i + 1}</span>${albumImage(songs ? trackCover(id, periodAlbum) : album, songs ? id : undefined)}
       <div class="album-stats"><div class="album-caption">
         <span class="album-name">${esc(title)}</span>${shown(n)}</div>${subtitle}
         <div class="album-line" aria-hidden="true"><span style="width:${100 * n / top[0][1][metric]}%"></span></div>

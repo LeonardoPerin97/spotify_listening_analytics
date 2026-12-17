@@ -65,6 +65,10 @@ Le prove in `test_personal_covers.py` verificano i file per titolo e ID, gli ali
 
 I test in `test_cover_compatibility.py` verificano le funzioni pubbliche del pacchetto, la codifica dei nomi con accenti, il riuso tramite alias e la ripresa di un lotto con l’ultima riga del registro troncata. Verificano anche la lettura delle pause senza modificare i file e la conversione proporzionale alla dimensione impostata in `config.py`. La [guida alle copertine](COPERTINE.md) indica come eseguire le sole prove di questi moduli.
 
+`tests/test_cover_jobs.py` simula le risposte MusicBrainz e controlla il numero di richieste, i formati secondari e il recupero del formato dopo un errore o da una discografia in cache.
+
+`tests/test_album_choice.py` verifica la priorità tra album, EP e singolo, la precedenza delle correzioni personali, le soglie sulle pubblicazioni, le edizioni speciali, i conflitti, l’assenza di modifiche agli eventi e il catalogo facoltativo. Le prove d’integrazione controllano la rigenerazione dopo modifiche al catalogo o al solo formato nell’indice e la conservazione del report quando il file è danneggiato. In JavaScript si verificano anche il sottotitolo con periodo ristretto, la precedenza delle regole manuali e la copertina di riserva.
+
 Le prove sui percorsi verificano i caratteri vietati da Windows, i nomi riservati, le collisioni, le edizioni raggruppate e la lettura delle immagini salvate nei percorsi suggeriti dal CSV.
 
 I test delle foto personali verificano il riconoscimento delle grafie associate, la gestione dei file duplicati e la rigenerazione del report quando si aggiunge o rimuove una foto. In JavaScript si controllano la precedenza della foto, la scelta dell’album con più riproduzioni fra quelli con copertina e il ricorso all’intero storico.

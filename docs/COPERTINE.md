@@ -156,8 +156,8 @@ La scelta vale per **Classifiche → Artisti**, per il PNG e per le Top 5 in **P
 
 | Destinazione | Esempio | Effetto |
 | --- | --- | --- |
-| Album | `data/covers/local/Linkin Park/From Zero.jpg` | Cambia la copertina dell’album e di tutti i brani che la usano. |
-| Singolo brano | `data/covers/local_tracks/The Ocean/Jurassic - Cretaceous.jpg` | Cambia la copertina di *Jurassic \| Cretaceous* per il singolo e l’edizione nell’album. Le versioni live e strumentale restano separate. |
+| Album | `data/covers/local/The Ocean/Phanerozoic II - Mesozoic - Cenozoic.jpg` | Cambia la copertina dell’album e di tutti i brani che la usano. |
+| Singolo brano | `data/covers/local_tracks/Artista/Titolo del brano.jpg` | Immagine dedicata al brano e alle sue edizioni raggruppate. Ha la precedenza su qualsiasi regola del CSV. |
 
 Per cambiare immagine, sostituisci il file e rilancia lo stesso comando. Se cambi estensione, sposta fuori dalla cartella la copia precedente. Per annullare la scelta, rimuovi il file personale e rigenera l’HTML. La pipeline riconosce le modifiche anche a parità di nome e data del file. La copia in `downloaded/` resta intatta.
 
@@ -168,18 +168,82 @@ Per far usare a un brano la copertina già disponibile di un album dello stesso 
 ```csv
 Artista;Brano;Album
 Linkin Park;The Emptiness Machine;From Zero
+The Ocean;Jurassic | Cretaceous;Phanerozoic II: Mesozoic | Cenozoic
 ```
 
-Per annullare la regola di questo esempio, togli la seconda riga e rilancia `python run_pipeline.py`. Se sostituisci la copertina di *From Zero*, il brano eredita la nuova immagine. La miniatura usata nell’esempio proviene dalla [copertina di From Zero](https://en.wikipedia.org/wiki/File:Linkin_Park_-_From_Zero.png).
+Per questi due brani basta una sola immagine per album. La dashboard usa la copertina di *From Zero* per *The Emptiness Machine* e quella di *Phanerozoic II* per *Jurassic | Cretaceous*, anche quando prevalgono gli ascolti del singolo. Le versioni separate, come quella live e quella strumentale, mantengono le proprie associazioni. Il CSV determina anche il sottotitolo nella scheda artista. Se manca la copertina indicata, resta visibile quella dell’edizione prevalente nel periodo.
 
-**Ordine di scelta per i brani**
+Se l’album ha già una copertina scaricata, puoi usare direttamente quella. Altrimenti salva la copertina dell’album in `local/Artista/`. Una copia dedicata allo stesso brano in `local_tracks/` impedisce di vedere gli aggiornamenti della copertina dell’album. Per tornare alla scelta automatica, elimina solo la riga interessata dal CSV. Dopo ogni modifica esegui `python run_pipeline.py`.
 
-1. Immagine personale del brano.
-2. Copertina dell’album indicato nel CSV, se presente nello storico e dotato di immagine.
-3. Copertina dell’album scelto in base agli ascolti nel periodo.
-4. Icona del disco.
+Fonti delle copertine degli esempi — [From Zero](https://en.wikipedia.org/wiki/File:Linkin_Park_-_From_Zero.png) e [Phanerozoic II](https://www.metalblade.com/theocean/).
 
-Per ogni album vale prima l’immagine personale e poi la copia scaricata. La regola si applica nelle liste di brani di Panoramica, Classifiche, Diversità e Artisti, anche nel PNG delle classifiche. Il titolo dell’album, gli URI e le statistiche rimangono quelli dello storico.
+### Album di riferimento
+
+La scelta riguarda la copertina dei brani in Panoramica, Nel tempo, Classifiche, Diversità e Artisti, compreso il PNG della classifica. Nella scheda artista il sottotitolo mostra il titolo dell’album di riferimento. Le statistiche, gli URI e gli album di provenienza degli eventi restano invariati.
+
+**Ordine di scelta**
+
+1. L’immagine in `local_tracks/Artista/` ha sempre la precedenza per il brano. Il file da solo non assegna un titolo di album.
+2. Una regola univoca in `track_albums.csv` seleziona l’album dello stesso artista e ha precedenza su qualsiasi stima.
+3. Per i brani con più URI, la pipeline sceglie un riferimento sull’intero storico dando priorità all’album in studio, poi all’EP e infine al singolo.
+4. Senza riferimento, valgono il titolo e la copertina dell’edizione prevalente nel periodo. Se il riferimento esiste ma manca la sua copertina, il sottotitolo resta stabile e solo l’immagine segue l’edizione prevalente. Se manca anche questa, compare l’icona del disco.
+
+Per ogni album l’immagine in `local/Artista/` ha precedenza sulla miniatura scaricata. Quando aggiungi una copertina e rigeneri il report, tutti i brani che fanno riferimento all’album possono usarla.
+
+**Quale pubblicazione viene mostrata**
+
+Il brano deve essere già unificato e comparire con almeno due URI su più pubblicazioni dello stesso artista. Contano solo le pubblicazioni sulle quali hai ascoltato il brano. Il riferimento rimane stabile anche se selezioni un anno in cui avevi ascoltato solo il singolo.
+
+| Pubblicazioni ascoltate | Riferimento |
+| --- | --- |
+| Singolo ed EP | EP |
+| Singolo e album in studio | Album |
+| EP e album in studio | Album |
+| Singolo, EP e album in studio | Album |
+| Singolo e due EP, senza album | Edizione prevalente nel periodo |
+| Singolo o EP e due album di pari priorità | Edizione prevalente nel periodo |
+
+**Come si riconosce il formato**
+
+1. Una voce personale in `release_types.json` prevale sui dati automatici, anche quando indica `incerto`.
+2. Durante le normali ricerche delle copertine, il programma legge il tipo del gruppo MusicBrainz solo quando la corrispondenza è univoca. Usa `primary-type` e controlla `secondary-types` per escludere raccolte, live, colonne sonore e altre versioni speciali. Registra il formato in `cache/covers.json` anche se manca la miniatura.
+3. Per le pubblicazioni senza formato, il programma usa il titolo e il numero di brani distinti ascoltati nello storico. Considera un possibile singolo se il [titolo normalizzato](IDENTITA_BRANI.md) coincide con quello del brano e i brani sono al massimo 3. Considera un possibile album se il titolo è diverso e i brani sono almeno 7. Più URI unificati contano una volta. **Un EP richiede sempre un formato esplicito**. Ascoltare 4, 5 o 6 brani di un disco non basta a identificarlo.
+
+Il formato si raccoglie senza ulteriori richieste di rete. Le vecchie copertine rimangono valide e il programma non le riscarica per completare il campo. La modalità `--wikidata` continua a funzionare senza contattare MusicBrainz. Il normale avvio `python run_pipeline.py` rilegge i formati disponibili offline.
+
+**Casi dubbi ed eccezioni**
+
+- Un album identificato esplicitamente precede un album stimato. In assenza di entrambi si può scegliere un EP al posto del singolo. Se più candidati hanno la stessa priorità massima, la scelta resta al periodo.
+- Le indicazioni di raccolta, best of, colonna sonora, edizione speciale, ristampa e live escludono una pubblicazione dalla stima. Con una standard idonea e una deluxe si preferisce la standard. I brani con marcatori espliciti di live, versione acustica o remix nel titolo restano esclusi.
+- Se nello storico prevale una pubblicazione estranea al confronto, per esempio una raccolta, la scelta resta al periodo.
+- Per determinare la pubblicazione prevalente si sceglie prima l’URI con più riproduzioni e poi la pubblicazione con più riproduzioni di quell’URI. Le parità si risolvono in entrambi i passaggi con la durata ascoltata e poi l’ultimo evento.
+
+Il totale stampato all’avvio include sia le nuove assegnazioni sia i riferimenti che coincidono già con la pubblicazione prevalente. Le associazioni manuali sono contate a parte.
+
+#### Catalogo locale dei formati
+
+Il catalogo facoltativo `data/covers/release_types.json` è un elenco UTF-8. Rimane escluso da Git insieme alle copertine personali. Senza questo file il report usa i formati MusicBrainz già salvati e, dove mancano, gli indizi dello storico. Per ottenere gli stessi risultati su un altro computer, trasferisci tutta la cartella `data/covers/`.
+
+```json
+[
+  {
+    "artista": "Dayseeker",
+    "titolo": "Dark Sun",
+    "formato": "album",
+    "fonte": "https://www.spinefarmrecords.com/313/releases/dark-sun-dayseeker"
+  },
+  {
+    "artista": "Spiritbox",
+    "titolo": "The Fear of Fear",
+    "formato": "ep",
+    "fonte": "https://spiritbox.com/blogs/news/the-fear-of-fear-ep-announced"
+  }
+]
+```
+
+Usa il nome artista della dashboard e il titolo originale della pubblicazione, con la sua punteggiatura. Ogni coppia può comparire una volta. I valori ammessi per `formato` sono `album`, `singolo`, `ep`, `raccolta`, `live`, `ristampa`, `deluxe`, `colonna sonora`, `versione alternativa` e `incerto`. Solo `album`, `ep` e `singolo` partecipano alla scelta automatica tra i formati dichiarati. Gli altri impediscono di usare quella pubblicazione come candidata. I campi delle fonti sono informativi. La pipeline non consulta Internet per assegnare i formati.
+
+Puoi aggiungere `"escludi_brani": ["Titolo"]` a una voce per escludere singoli brani dall’abbinamento con quella pubblicazione. È utile se l’export attribuisce lo stesso titolo a più edizioni. Per cambiare direttamente l’album di un brano, usa il CSV. Rilancia `python run_pipeline.py` dopo ogni modifica. Il controllo degli aggiornamenti rileva anche la modifica o la rimozione del catalogo. In caso di voci duplicate o non valide, correggi il file indicato dal terminale. La dashboard precedente resta disponibile.
 
 ### Titoli ambigui e caratteri vietati da Windows
 
@@ -189,8 +253,8 @@ Sostituisci ogni carattere `< > : " / \ | ? *` con un trattino tra due spazi. Ri
 
 | Nome nello storico | Percorso personale relativo a `data/covers/` |
 | --- | --- |
-| The Ocean · Jurassic \| Cretaceous | `local_tracks/The Ocean/Jurassic - Cretaceous.jpg` |
-| The Ocean · Phanerozoic II: Mesozoic \| Cenozoic | `local/The Ocean/Phanerozoic II - Mesozoic - Cenozoic.webp` |
+| Artista · Titolo \| Sottotitolo | `local_tracks/Artista/Titolo - Sottotitolo.jpg` |
+| The Ocean · Phanerozoic II: Mesozoic \| Cenozoic | `local/The Ocean/Phanerozoic II - Mesozoic - Cenozoic.jpg` |
 | AC/DC | `local_artists/AC - DC.jpg` |
 | Fontaines D.C. | `local_artists/Fontaines D.C.jpg` |
 
@@ -215,10 +279,11 @@ I percorsi della tabella sono relativi a `data/covers/`. Questa cartella è escl
 | `downloaded/Opeth/Damnation.webp` | Miniatura scaricata. Ogni artista ha la propria cartella. |
 | `local/Opeth/Damnation.jpg` | Copertina personale dell’album, con precedenza su quella scaricata. |
 | `local_artists/Linkin Park.jpg` | Foto dell’artista nelle classifiche. |
-| `local_tracks/Linkin Park/The Emptiness Machine.png` | Immagine riservata al brano. |
+| `local_tracks/Artista/Titolo del brano.png` | Immagine riservata al brano. |
+| `release_types.json` | Formati verificati, fonti ed eventuali esclusioni per brano. |
 | `track_albums.csv` | Preferenze per usare la copertina di un altro album dello stesso artista. |
 | `missing_covers.csv` | Album senza copertina, ascolti, stato e percorso personale suggerito. |
-| `cache/covers.json` | Indice permanente con artista, album, percorso, ID MusicBrainz, fonte ed esito della ricerca quando disponibili. |
+| `cache/covers.json` | Indice permanente con artista, album, percorso, ID MusicBrainz, formato, fonte ed esito della ricerca quando disponibili. |
 | `cache/discographies/Opeth.json` | Catalogo MusicBrainz dell’artista, valido 30 giorni. |
 | `cache/wikidata/opeth.json` | Catalogo alternativo, valido 30 giorni o 7 se vuoto. Il nome dell’artista è normalizzato. |
 | `cache/job.json` | Ultimo lotto, in ordine di ricerca, con modalità, artista, data di avvio e opzione Commons. |
@@ -234,6 +299,7 @@ I documenti `.json` delle copertine usano UTF-8 e due spazi di rientro per livel
 {
   "artist": "Opeth",
   "album": "Damnation",
+  "release_type": "album",
   "path": "downloaded/Opeth/Damnation.webp",
   "status": "found"
 }
@@ -241,7 +307,9 @@ I documenti `.json` delle copertine usano UTF-8 e due spazi di rientro per livel
 
 La chiave di ogni voce dell’indice è il codice SHA-256 calcolato sulla coppia esatta artista e titolo. Il campo `path` si riferisce a `data/covers/` e resta valido se sposti tutto il progetto. Per questo motivo evita di rinominare i file in `downloaded/`. Per i nuovi download il programma riserva i suffissi tra parentesi quadre ai nomi lunghi e ai conflitti tra percorsi. Il titolo mostrato in dashboard rimane quello originale.
 
-In una discografia, `artist` indica l’artista e `albums` associa titoli normalizzati e identificativi dei gruppi di pubblicazioni MusicBrainz. Possono comparire album mai ascoltati. `artist_id` identifica il profilo verificato, `partial` e `offset` conservano le pagine già lette, `complete` indica una lettura conclusa e `too_large` segnala il passaggio a ricerche mirate. Le date `updated`, `tried` e `started` sono espresse in secondi Unix.
+Il campo facoltativo `release_type` conserva il formato della pubblicazione. Per correggerlo usa il catalogo personale `release_types.json`. Una modifica al solo formato aggiorna il report anche se l’immagine rimane la stessa.
+
+In una discografia, `artist` indica l’artista e `albums` associa titoli normalizzati e identificativi dei gruppi di pubblicazioni MusicBrainz. Il campo facoltativo `release_types` associa gli stessi identificativi ai formati, così il programma li ritrova quando riusa una discografia. Possono comparire album mai ascoltati. `artist_id` identifica il profilo verificato, `partial` e `offset` conservano le pagine già lette, `complete` indica una lettura conclusa e `too_large` segnala il passaggio a ricerche mirate. Le date `updated`, `tried` e `started` sono espresse in secondi Unix.
 
 Durante un download, `progress.jsonl` conserva un risultato per riga per recuperare quelli completi anche se l’ultima scrittura viene interrotta. Il programma consolida le righe valide in `covers.json` e rimuove il registro temporaneo.
 
@@ -253,7 +321,7 @@ Se l’indice `cache/covers.json` è danneggiato, il programma interrompe la gen
 
 ## Dove intervenire nel codice
 
-Il punto di ingresso per il download è `pipeline.sync_covers()`, che legge lo storico, applica gli alias degli artisti e chiama `covers.sync()`. La modalità `status` termina dopo la lettura. Per generare il report, `build_dashboard.py` chiama `covers.embedded()` e incorpora le miniature degli album presenti nello storico in `DATA.covers`. `track_artwork()` aggiunge le immagini dedicate in `DATA.trackCovers` e i rimandi agli album in `DATA.trackCoverAlbums`.
+Il punto di ingresso per il download è `pipeline.sync_covers()`, che legge lo storico, applica gli alias degli artisti e chiama `covers.sync()`. La modalità `status` termina dopo la lettura. Per generare il report, `build_dashboard.py` chiama `covers.embedded()` e incorpora le miniature degli album presenti nello storico in `DATA.covers`. `track_artwork()` aggiunge le immagini dedicate in `DATA.trackCovers` e i rimandi manuali in `DATA.trackCoverAlbums`. `reference_albums()` calcola le associazioni automatiche in `DATA.trackReferenceAlbums`.
 
 | Modulo in [spotify_analytics/covers](../spotify_analytics/covers/) | Responsabilità |
 | --- | --- |
@@ -264,9 +332,10 @@ Il punto di ingresso per il download è `pipeline.sync_covers()`, che legge lo s
 | [paths.py](../spotify_analytics/covers/paths.py) | Nomi portabili e percorsi delle immagini e dei cataloghi |
 | [maintenance.py](../spotify_analytics/covers/maintenance.py) | Controllo dei file di stato, consolidamento dei progressi e pulizia dei cataloghi scaduti |
 | [cache.py](../spotify_analytics/covers/cache.py) | Chiavi, indice, registro incrementale, pause salvate e CSV |
-| [musicbrainz.py](../spotify_analytics/covers/musicbrainz.py) | Confronto di crediti, gruppi, edizioni e discografie |
+| [musicbrainz.py](../spotify_analytics/covers/musicbrainz.py) | Confronto di crediti, gruppi ed edizioni, lettura dei formati e riuso delle discografie |
 | [wikidata.py](../spotify_analytics/covers/wikidata.py) | Identificazione alternativa e cataloghi locali |
 | [commons.py](../spotify_analytics/covers/commons.py) | Controllo di nome, proporzioni, provenienza e licenza |
+| [album_choice.py](../spotify_analytics/covers/album_choice.py) | Scelta dell’album sull’intero storico e lettura dei formati locali |
 | [personal.py](../spotify_analytics/covers/personal.py) | Corrispondenza tra nomi e percorsi personali, gestione degli omonimi e delle regole CSV |
 | [images.py](../spotify_analytics/covers/images.py) | File personali, conversione WebP e incorporamento nell’HTML |
 | [config.py](../spotify_analytics/covers/config.py) | Indirizzi, tempi, limiti, scadenze e qualità delle immagini |

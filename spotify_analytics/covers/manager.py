@@ -228,7 +228,7 @@ def sync(
             old = records.get(token, {})
             if old.get("status") != "found":
                 records[token] = {
-                    **({"path": old["path"]} if "path" in old else {}),
+                    **{k: old[k] for k in ("path", "release_type") if k in old},
                     "artist": artist,
                     "album": album,
                     "status": "found",

@@ -154,6 +154,8 @@ def verify(page, demo):
         for grain in ('day', 'week', 'month', 'quarter', 'year'):
             select('#timelineAggregation', grain)
             assert e("timeTrend.data.length===1 && timeTrend.data[0].type==='bar'"), (scale,grain)
+            assert e("!timeTrend.querySelector('.barlayer .bartext')"), (scale, grain)
+            assert e("timeTrend.data[0].hovertemplate.includes('%{y:')"), (scale, grain)
             assert e("timeTrend.data[0].y.length===datasets.get('serie_temporale').rows.length")
             assert e("!timeTrend.data[0].marker.pattern && state.detailIndex===timeTrend.data[0].y.length-1")
             assert e("rolling.data.every(t=>t.mode.includes('lines'))")

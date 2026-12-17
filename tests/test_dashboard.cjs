@@ -122,6 +122,29 @@ check('Copertina di From Zero solo per il brano dei Linkin Park', () => {
   delete DATA.trackCoverAlbums;
   [DATA.tracks, DATA.albums, DATA.covers] = old;
 });
+check('Album stabile, filtro temporale, immagine mancante e preferenze', () => {
+  const p = profileStats({lo:0,hi:1},0);
+  const html = () => profileDistribution(p, 1, 0, {lo:0, hi:1});
+  DATA.trackReferenceAlbums = {0:2};
+  DATA.covers = {0:'single', 2:'studio'};
+  assert.ok(html().includes('class="album-sub">C</div>'));
+  assert.ok(html().includes('base64,studio'));
+  assert.equal(rankItems([[0,[1,1,1]]],1,0,1,0,1)[0].album,2);
+  delete DATA.covers[2];
+  assert.ok(html().includes('class="album-sub">C</div>'));
+  assert.ok(html().includes('base64,single'));
+  DATA.trackCoverAlbums = {0:0};
+  DATA.covers[2] = 'studio';
+  DATA.trackCovers = {0:'personal'};
+  assert.equal(referenceAlbum(0,2),0);
+  assert.ok(html().includes('class="album-sub">A</div>'));
+  assert.ok(html().includes('base64,personal'));
+  assert.equal(referenceAlbum(1,1),1);
+  delete DATA.trackReferenceAlbums;
+  delete DATA.trackCoverAlbums;
+  delete DATA.trackCovers;
+  delete DATA.covers;
+});
 check('Periodo senza riproduzioni', () => {
   const b = analyse(1, 2);
   assert.equal(diversity(b.maps, b.total, b.repeat, 1, 2).repeatShare, null);

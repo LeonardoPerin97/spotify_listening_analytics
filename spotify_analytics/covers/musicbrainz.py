@@ -36,28 +36,57 @@ def same_record(row: Record, artist: str, album: str) -> bool:
     )
 
 
-def match(payload: Record, artist: str, album: str) -> str | None:
-    """Restituisce l'unico ID compatibile con artista e album oppure None. Richiede release-groups."""
-    matches = {r["id"] for r in payload["release-groups"] if same_record(r, artist, album)}
-    return next(iter(matches)) if len(matches) == 1 else None
+def release_type(group: Record) -> str | None:
+    """Legge solo i dati già restituiti per il gruppo. Un tipo secondario
+    esclude la pubblicazione dalla scelta automatica di un album in studio.
+    """
+    secondary = group.get("secondary-types") or []
+    if not isinstance(secondary, list):
+        return None
+    if secondary:
+        for label, kind in (("Compilation", "raccolta"), ("Live", "live"), ("Soundtrack", "colonna sonora")):
+            if label in secondary:
+                return kind
+        return "versione alternativa"
+    primary = group.get("primary-type") or group.get("type")
+    if not isinstance(primary, str) or not primary.strip():
+        return None
+    return {"album": "album", "ep": "ep", "single": "singolo"}.get(norm(primary), "incerto")
 
 
-def editions(payload: Record, artist: str, album: str, mbid: str | None) -> tuple[str | None, list[str]]:
+def match(payload: Record, artist: str, album: str, metadata: Record | None = None) -> str | None:
+    """Restituisce l'unico gruppo compatibile e ne conserva il formato, se presente."""
+    matches = {r["id"]: r for r in payload["release-groups"] if same_record(r, artist, album)}
+    if len(matches) != 1:
+        return None
+    gid, row = next(iter(matches.items()))
+    if metadata is not None and (kind := release_type(row)):
+        metadata["release_type"] = kind
+    return gid
+
+
+def editions(payload: Record, artist: str, album: str, mbid: str | None,
+             metadata: Record | None = None) -> tuple[str | None, list[str]]:
     """Filtra le edizioni ufficiali per artista, titolo e gruppo mbid se noto.
 
     Restituisce gruppo e ID delle edizioni. In caso di ambiguità conserva solo il
     gruppo già verificato. Una risposta senza releases genera KeyError.
     """
     choices: dict[str, dict[str, None]] = {}
+    formats: dict[str, str] = {}
     for row in payload["releases"]:
         gid = row.get("release-group", {}).get("id", "")
         if not cfg.ID.fullmatch(gid) or (mbid and gid != mbid):
             continue
         if row.get("status") == "Official" and same_record(row, artist, album):
             choices.setdefault(gid, {})[row["id"]] = None
+            if kind := release_type(row["release-group"]):
+                formats[gid] = kind if formats.get(gid, kind) == kind else "incerto"
     if len(choices) != 1:
         return mbid, []
     gid = next(iter(choices))
+    if metadata is not None and gid in formats:
+        metadata.setdefault("release_type", formats[gid])
     return gid, list(choices[gid])[: cfg.EDITION_LIMIT]
 
 
@@ -73,7 +102,8 @@ class Discographies:
         self.cache: dict[str, Record] = {}
         self.hits = 0
 
-    def find(self, client: Client, artist: str, title: str) -> str | None:
+    def find(self, client: Client, artist: str, title: str,
+             metadata: Record | None = None) -> str | None:
         """Cerca artista e titolo nel catalogo, poi tramite il client MusicBrainz.
 
         Restituisce il gruppo univoco o None. Propaga errori di rete, risposte
@@ -95,6 +125,9 @@ class Discographies:
                 self.cache[artist] = data
             data = self.cache[artist]
 
+            if not isinstance(data.get("release_types", {}), dict):
+                data.pop("release_types")
+
             def save() -> None:
                 """Salva il catalogo corrente, compreso l'offset per la prossima pagina."""
                 write_map(path, data)
@@ -114,13 +147,20 @@ class Discographies:
             cached_id = data["albums"].get(title_key)
             if isinstance(cached_id, str) and cfg.ID.fullmatch(cached_id):
                 self.hits += 1
+                kind = data.get("release_types", {}).get(cached_id)
+                if metadata is not None and isinstance(kind, str):
+                    metadata["release_type"] = kind
                 return cached_id
 
             prefix = "artist:" + quoted(artist) + " AND releasegroup:"
             payload = client.search(cfg.MB, prefix + quoted(title), cfg.GROUP_LIMIT)
-            gid = match(payload, artist, title)
+            if metadata is None:
+                metadata = {}
+            gid = match(payload, artist, title, metadata)
             if gid:
                 data["albums"][title_key] = gid
+                if "release_type" in metadata:
+                    data.setdefault("release_types", {})[gid] = metadata["release_type"]
                 # Il credito della ricerca contiene l'ID MusicBrainz. Evita una
                 # ricerca per nome e il rischio di usare la discografia di un omonimo.
                 if not cid and self.counts[artist] >= cfg.MIN_ALBUMS:
@@ -172,6 +212,8 @@ class Discographies:
                     continue
                 if not same_record(row, artist, row["title"]):
                     continue
+                if kind := release_type(row):
+                    data.setdefault("release_types", {})[row["id"]] = kind
                 title = norm(row["title"])
                 prev = titles.get(title, row["id"])
                 titles[title] = prev if prev == row["id"] else None

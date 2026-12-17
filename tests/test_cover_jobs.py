@@ -63,11 +63,12 @@ class CoverJobs(unittest.TestCase):
             params = parse_qs(urlsplit(url).query)
             if 'query' in params:
                 n = int(params['query'][0].split('releasegroup:"')[1][:-1])
-                data = {'release-groups': [group(n)]}
+                data = {'release-groups': [dict(group(n), **{'primary-type': 'Single'})]}
             else:
                 self.assertEqual(params['artist'], [uid(1)])
                 self.assertEqual(params['limit'], ['100'])
-                data = {'release-groups': [group(i) for i in range(10)], 'release-group-count': 10}
+                data = {'release-groups': [dict(group(i), **{'primary-type': 'EP'}) for i in range(10)],
+                        'release-group-count': 10}
             return io.BytesIO(json.dumps(data).encode())
         events = [event(i) for i in range(10)]
         with patch.object(downloader, 'urlopen', side_effect=server):
@@ -76,6 +77,41 @@ class CoverJobs(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(len(list((self.root / 'downloaded').glob('*/*.webp'))), 10)
         self.assertEqual(self.client.catalog.hits, 3)
+        records = cache.read_records(self.root)
+        self.assertEqual(records[cache.key('Band', '0')]['release_type'], 'singolo')
+        self.assertEqual(records[cache.key('Band', '9')]['release_type'], 'ep')
+
+    def test_release_type_survives_error_and_cached_id(self):
+        response = {'release-groups': [dict(group(0), **{'primary-type': 'EP'})]}
+        with patch.object(self.client, 'search', return_value=response) as search, \
+                patch.object(self.client, 'front', side_effect=[TimeoutError(), self.thumb]):
+            first = downloader.fetch(self.client, 'Band', '0', {}, None, False)
+            self.assertIsInstance(first.error, TimeoutError)
+            self.assertEqual(first.metadata, {'release_type': 'ep'})
+            previous = dict(first.metadata, mbid=first.mbid)
+            second = downloader.fetch(self.client, 'Band', '0', previous, None, False)
+            self.assertEqual(second.metadata, first.metadata)
+            self.assertEqual(second.image, self.thumb)
+            self.assertEqual(search.call_count, 1)
+
+    def test_release_formats_require_a_unique_match(self):
+        for label, expected in [('Live', 'live'), ('Compilation', 'raccolta'),
+                                ('Soundtrack', 'colonna sonora'), ('Remix', 'versione alternativa')]:
+            row = {'primary-type': 'Album', 'secondary-types': [label]}
+            self.assertEqual(musicbrainz.release_type(row), expected)
+        self.assertEqual(musicbrainz.release_type({'primary-type': 'Album'}), 'album')
+        self.assertIsNone(musicbrainz.release_type(group(0)))
+        self.assertEqual(musicbrainz.release_type({'primary-type': 'Other'}), 'incerto')
+        a = dict(group(0), **{'primary-type': 'EP'})
+        b = dict(a, id=uid(999))
+        metadata = {}
+        self.assertIsNone(musicbrainz.match({'release-groups': [a, b]}, 'Band', '0', metadata))
+        self.assertFalse(metadata)
+        editions = [dict(group(0), status='Official', **{'release-group': g}) for g in (a, b)]
+        musicbrainz.editions({'releases': editions}, 'Band', '0', None, metadata)
+        self.assertFalse(metadata)
+        musicbrainz.editions({'releases': editions[:1]}, 'Band', '0', None, metadata)
+        self.assertEqual(metadata, {'release_type': 'ep'})
 
     def test_paginated_catalog_resume_rejects_ambiguous_and_other_credits(self):
         queue = [(str(i),'Band',str(i)) for i in range(6)]

@@ -125,4 +125,5 @@ class PersonalCovers(unittest.TestCase):
         ]:
             self.rules.write_text("Artista;Brano;Album\n"+text, encoding="utf-8-sig")
             self.assertEqual(images.track_artwork(self.root, self.data, {}, {0:"a", 1:"b", 2:"c"}), ({}, expected))
-            self.assertEqual(images.track_artwork(self.root, self.data, {}, {}), ({}, {}))
+            # Il sottotitolo scelto resta disponibile anche senza la miniatura.
+            self.assertEqual(images.track_artwork(self.root, self.data, {}, {}), ({}, expected))

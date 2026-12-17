@@ -128,6 +128,38 @@ class Integration(unittest.TestCase):
         self.assertEqual(cache.read_bytes(), old)
         self.assertEqual(self.csv.stat().st_mtime_ns, stamp)
 
+    def test_release_catalog_is_tracked_and_safe(self):
+        self.audio.write_text(json.dumps([event()]))
+        self.execute()
+        folder = self.root / 'data/covers'
+        folder.mkdir(parents=True, exist_ok=True)
+        catalog = folder / 'release_types.json'
+        catalog.write_text('[{"artista":"Duo","titolo":"ABC","formato":"album"}]')
+        self.assertIn('Generazione da', self.execute())
+        self.assertIn('Dashboard aggiornata', self.execute())
+        original = self.snapshot()
+        catalog.write_text('[{')
+        self.execute(ok=False)
+        self.assertEqual(original, self.snapshot())
+        catalog.unlink()
+        self.assertIn('Generazione da', self.execute())
+
+    def test_cached_format_alone_refreshes_report(self):
+        from spotify_analytics.covers.cache import key, checkpoint
+        self.audio.write_text(json.dumps([event()]))
+        self.execute()
+        folder = self.root / 'data/covers'
+        row = dict(artist='Duo', album='ABC', status='missing', tried=1)
+        records = {key('Duo', 'ABC'): row}
+        checkpoint(folder, records)
+        self.assertIn('Dashboard aggiornata', self.execute())
+        row['release_type'] = 'ep'
+        checkpoint(folder, records)
+        self.assertIn('Generazione da', self.execute())
+        row['tried'] = 2
+        checkpoint(folder, records)
+        self.assertIn('Dashboard aggiornata', self.execute())
+
     def test_no_state_and_backdated_input(self):
         self.audio.write_text(json.dumps([event()]))
         self.execute()

@@ -70,7 +70,9 @@ In **Album** e **Brani** accanto alla posizione trovi la copertina quadrata, il 
 
 Apri **Artisti** e cerca il nome che ti interessa. Ogni brano mostra la copertina e il titolo dell’album. Se le date selezionate comprendono più anni, trovi anche gli ascolti anno per anno. La barra orizzontale confronta il totale con la prima posizione della stessa classifica. Il filtro del periodo e **Distribuzione per** aggiornano anche i grafici annuali.
 
-In assenza di preferenze personali, per ciascun brano si usa l’edizione con più riproduzioni nel periodo. A parità contano prima il tempo ascoltato e poi la riproduzione più recente. La scelta resta la stessa passando da riproduzioni a minuti.
+**Album, EP e singoli.** Per un brano già unificato la dashboard preferisce l’album in studio, poi l’EP, poi il singolo. Per esempio, con 20 ascolti del singolo e 3 dell’EP, il brano mostra l’EP e conta 23 riproduzioni. Nella classifica degli album i 20 ascolti restano sul singolo e i 3 sull’EP.
+
+La scelta usa l’intero storico. Un EP richiede un formato esplicito. Durante la ricerca delle copertine il programma conserva il formato già restituito da MusicBrainz, senza richieste aggiuntive. Le correzioni in `data/covers/release_types.json` restano facoltative e hanno la precedenza. Vedi le [regole di scelta](docs/COPERTINE.md#album-di-riferimento) per i casi dubbi e le immagini mancanti.
 
 La dashboard è autonoma. Il comando abituale `python run_pipeline.py` incorpora le miniature già disponibili e funziona senza Internet. Se manca un’immagine, compare il simbolo dell’artista o del disco.
 
@@ -84,14 +86,16 @@ Le miniature scaricate sono in `data/covers/downloaded/Artista/Album.webp`. Per 
 
 Per gli album e i brani crea una cartella per artista. Per le foto degli artisti basta il nome dell’artista. Sono ammessi JPG, PNG e WebP.
 
-Nei nomi dei file e delle cartelle sostituisci i caratteri vietati da Windows con un trattino tra due spazi. Per esempio, per *Jurassic | Cretaceous* usa `Jurassic - Cretaceous.jpg`. La dashboard conserva la grafia originale.
+Nei nomi dei file e delle cartelle sostituisci i caratteri vietati da Windows con un trattino tra due spazi. Per esempio, per *Phanerozoic II: Mesozoic | Cenozoic* usa `Phanerozoic II - Mesozoic - Cenozoic.jpg`. La dashboard conserva la grafia originale.
 
 | Cosa vuoi cambiare | Esempio nella cartella del progetto |
 | --- | --- |
 | Foto dell’artista nelle classifiche | `data/covers/local_artists/Linkin Park.jpg` |
-| Album e brani che ne usano la copertina | `data/covers/local/Linkin Park/From Zero.jpg` |
-| Solo un brano, comprese le sue edizioni raggruppate | `data/covers/local_tracks/The Ocean/Jurassic - Cretaceous.jpg` |
+| Album e brani che ne usano la copertina | `data/covers/local/The Ocean/Phanerozoic II - Mesozoic - Cenozoic.jpg` |
+| Solo un brano, comprese le sue edizioni raggruppate | `data/covers/local_tracks/Artista/Titolo del brano.jpg` |
 | Usare per un brano la copertina di un altro album dello stesso artista | Aggiungi una riga in `data/covers/track_albums.csv` con le colonne `Artista;Brano;Album` |
+
+Se vuoi riutilizzare la copertina di un album, basta una riga nel CSV. Gli [esempi di associazione](docs/COPERTINE.md#riutilizzare-la-copertina-di-un-album) collegano *The Emptiness Machine* a *From Zero* e *Jurassic | Cretaceous* a *Phanerozoic II*. Riserva `local_tracks/` alle immagini specifiche dei brani.
 
 Esegui `python run_pipeline.py` dopo ogni modifica. Il file del brano ha la precedenza sulla regola CSV. Il file dell’album ha la precedenza sul download. Puoi sostituire l’immagine o rimuoverla per tornare alla scelta precedente. Le [istruzioni complete](docs/COPERTINE.md#immagini-personali) spiegano anche come gestire titoli uguali e caratteri vietati da Windows.
 

@@ -21,12 +21,6 @@ function drawTimeline(groups, grain, m, avg, unit) {
   const outline = index => intervals.map((_,j)=>j === index ? 2 : 0);
   const main = seriesTrace(groups,grain,m,avg,'bar');
   main.marker.line = {color:'#064e2d', width:outline(i)};
-  if (intervals.length * 62 <= $('timeTrend').clientWidth - 60) {
-    main.text = main.y.map(v=>avg || (v > 0 && v < 1) ? f1(v) : fmt(v));
-    main.textposition = 'outside';
-    main.cliponaxis = false;
-    main.textangle = 0;
-  }
   renderPlot('timeTrend',[main], {
     height:groups.size > 25 ? 330 : 280,
     margin:{t:28},

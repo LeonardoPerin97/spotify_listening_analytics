@@ -17,6 +17,7 @@ Non esporta IP, piattaforma o paese. I dati musicali restano comunque personali.
 import argparse
 from . import artist_identity, covers as artwork
 from .covers.images import artist_photos, track_artwork
+from .covers.album_choice import read_catalog, reference_albums
 from . import track_identity as identity
 import csv
 import json
@@ -176,6 +177,10 @@ def build_report(data, output):
     folder = ROOT / 'data/covers'
     covers = artwork.embedded(folder, data['albums'], aliases)
     direct, choices = track_artwork(folder, data, aliases, covers)
+    references = reference_albums(data, read_catalog(folder, aliases), choices)
+    if references:
+        data['trackReferenceAlbums'] = references
+        print(f"Brani con album di riferimento automatico: {len(references)}")
     photos = artist_photos(folder, data.get('artists', []), aliases)
     if photos:
         data['artistPhotos'] = photos

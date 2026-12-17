@@ -9,8 +9,9 @@ Avvio:
 """
 import argparse
 from . import artist_identity, covers as artwork
-from .covers import maintenance, paths, personal
+from .covers import album_choice, cache as cover_cache, maintenance, paths, personal
 from . import track_identity as identity
+import hashlib
 import importlib.metadata
 import shutil
 from .history_schema import digest, publish
@@ -221,12 +222,15 @@ def update_dashboard(input_path, force, timezone, covers, artist, limit, commons
                 print(f'Copertine non aggiornate: {exc}. Controlla rete e dipendenze.')
         else:
             maintain_covers(cache)
-        downloads = paths.available(cache)
+        records = cover_cache.read_records(cache)
+        downloads = paths.available(cache, records)
+        formats = sorted(album_choice.cached_types(records))
         deps.extend(downloads.values())
         if credits.is_file():
             deps.append(credits)
         evidence = source.with_name(identity.DURATIONS)
         signature = {'covers': {k: v.relative_to(cache).as_posix() for k, v in downloads.items()},
+                     'release_types': hashlib.sha256(json.dumps(formats).encode()).hexdigest(),
                      'files': fingerprints(deps), 'source': source.name, 'digest': digest(source),
                      'timezone': timezone, 'environment': environment_signature(),
                      'durations': digest(evidence) if evidence.is_file() else None}
