@@ -1,19 +1,11 @@
 // L'ordine di navigazione e le funzioni delle viste sono definiti qui.
 const sections = [
   ['overview', 'Panoramica', 'Panoramica', renderOverview],
-  ['timeline', 'Nel tempo', 'Ascolti nel tempo', renderTimeline],
+  ['timeline', 'Nel tempo', 'Ascolti nel tempo', (a) => state.timelineView === 'general' ? renderTimeline(a) : renderArtists()],
   ['habits', 'Abitudini', 'Abitudini di ascolto', renderHabits],
   ['diversity', 'Diversità', 'Diversità e scoperta', renderDiversity],
   ['ranking', 'Classifiche', 'Classifiche', renderRankings],
-  [
-    'artists',
-    'Artisti',
-    'Artisti',
-    (a) =>
-      ({ profile: renderArtistProfile, comparison: renderArtists, patterns: renderArtistPatterns })[
-        state.artistView
-      ](a),
-  ],
+  ['artists', 'Artisti', 'Artisti', renderArtistProfile],
 ].map(([key, label, title, draw]) => ({ key, label, title, draw }));
 const tabNames = sections.map((x) => x.label);
 const sectionId = (key) => sections.findIndex((x) => x.key === key);
@@ -135,10 +127,8 @@ $('reset').onclick = () => {
   state.hi = lastIndex;
   render();
 };
-if (typeof window !== 'undefined' && window.location?.hash === '#intensita-e-costanza') {
-  state.tab = sectionId('artists');
-  state.artistView = 'patterns';
-}
+const jumpToPatterns = typeof window !== 'undefined' && window.location?.hash === '#intensita-e-costanza';
+if (jumpToPatterns) state.tab = sectionId('habits');
 let returnPoint = null,
   appliedKey = '',
   resizeTimer;
@@ -179,6 +169,9 @@ function render(restoring = false) {
   const key = state.lo + '-' + state.hi;
   if (appliedKey !== key) {
     appliedKey = key;
+    state.detailIndex = null;
+    state.findsYear = '';
+    state.findsPage = 0;
     if ($('preset').value === 'custom') syncMonth();
   }
   datasets.clear();
@@ -221,12 +214,9 @@ function remember() {
   const focus = document.activeElement,
     scope = $('panel');
   return {
-    label:
-      state.tab === sectionId('artists')
-        ? { profile: 'Scheda artista', patterns: 'Intensità e costanza', comparison: 'Andamento nel tempo' }[
-            state.artistView
-          ]
-        : tabNames[state.tab],
+    label: state.tab === sectionId('artists') ? 'Scheda artista' :
+      state.tab === sectionId('timeline') && state.timelineView === 'comparison' ? 'Confronto tra artisti' :
+      tabNames[state.tab],
     state: structuredClone(state),
     y: scrollY,
     focus: [...scope.querySelectorAll('button')].indexOf(focus),
@@ -271,7 +261,7 @@ function restore() {
 function openProfile(id) {
   returnPoint = remember();
   state.profileArtist = id;
-  state.artistView = 'profile';
+
   goToTab(sectionId('artists'), false, true);
   document.querySelector('.profile-heading')?.focus({ preventScroll: true });
 }
@@ -289,6 +279,8 @@ $('panel').addEventListener('click', (ev) => {
   if (btn.id === 'backToSource') return restore();
   if (d.route) {
     if (d.route === 'timeline') {
+      state.detailIndex = null;
+      state.timelineView = 'general';
       state.timelineScale = 'daily';
       state.timelineMetric = 2;
       state.timelineAuto = true;
@@ -300,8 +292,8 @@ $('panel').addEventListener('click', (ev) => {
   if (btn.id === 'openArtistRanking') {
     returnPoint = remember();
     Object.assign(state, {
-      rankingEntity: 0,
-      rankingMetric: 2,
+      rankingEntity: state.homeEntity,
+      rankingMetric: state.homeMetric,
       rankingSize: 10,
     });
     goToTab(sectionId('ranking'), true, true);
@@ -312,13 +304,10 @@ $('panel').addEventListener('click', (ev) => {
   if (d.choice) {
     state[d.choice] = btn.value;
     focus = '#' + btn.id;
-  } else if (d.rankingEntity !== undefined) {
-    state.rankingEntity = +d.rankingEntity;
+  } else if (d.entityField) {
+    state[d.entityField] = Number(btn.value);
+    if (d.entityField === 'findsEntity') state.findsPage = 0;
     focus = '#' + btn.id;
-  } else if (d.artistView) {
-    state.artistView = d.artistView;
-    returnPoint = null;
-    focus = '[data-artist-view="' + d.artistView + '"]';
   } else return;
   render();
   $('panel').querySelector(focus)?.focus({ preventScroll: true });
@@ -345,3 +334,4 @@ window.addEventListener('resize', () => {
 });
 presetDates();
 render();
+if (jumpToPatterns) requestAnimationFrame(() => document.querySelector('.pattern-card')?.scrollIntoView());

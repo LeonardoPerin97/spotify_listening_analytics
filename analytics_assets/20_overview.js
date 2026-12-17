@@ -221,7 +221,7 @@ function renderOverview(a) {
     labels.map((label, i) => [label, fmt(counts[i]), pct(n ? counts[i] / n : null)]),
     { summary: 'Mostra dati' },
   );
-  const leaders = ranking(a.maps[0], 0, 2, 5);
+
 
   const summary = kpis([
     ['Minuti ascoltati', fmt(minutes), f1(minutes / 60) + ' ore'],
@@ -241,14 +241,16 @@ function renderOverview(a) {
         a.heat[calendar[a.lo].wd].map((v) => value(v, 2)),
         'Minuti',
       )
-    : seriesTrace(groups, grain, 2, true, grain === 'day' || groups.size > 24 ? 'line' : 'bar');
+    : seriesTrace(groups, grain, 2, true, 'bar');
   const rows = hourly
     ? t.x.map((x, i) => [x + ':00', f2(t.y[i])])
     : [...groups].map(([k, p]) => [k, coverage(p, grain), fmt(p.days), f2(value(p.v, 2) / p.days)]);
+  labelPeak(t);
   const trend = card(
     hourly ? 'Minuti per ora di fine' : 'Minuti al giorno',
-    '<button class="jump" data-route="timeline">Nel tempo →</button>' +
+    '<button class="jump" data-route="timeline">Nel tempo</button>' +
       plotBox('glance') +
+      smallStats([['Media giornaliera', f1(minutes/nd)+' min'], ['Per giorno attivo', f1(minutes/active)+' min']]) +
       dataTable(
         'sintesi_tempo',
         hourly ? ['Ora', 'Minuti'] : ['Periodo', 'Copertura', 'Giorni', 'Minuti/giorno'],
@@ -260,18 +262,9 @@ function renderOverview(a) {
       ? DATA.zone
       : daily
         ? 'Giorni di calendario, inclusi quelli senza ascolti.'
-        : (grain === 'year' ? 'Media annuale' : 'Media mensile') +
-          ' · ' +
-          ([...groups.values()].some((p) => partial(p, grain))
-            ? 'tratteggio per periodi parziali'
-            : 'inclusi i giorni senza ascolti'),
+        : grain === 'year' ? 'Media giornaliera per anno' : 'Media giornaliera per mese',
   );
-  const top = card(
-    'Artisti più ascoltati',
-    '<button class="jump" id="openArtistRanking">Classifica →</button>' + rankBars(rankItems(leaders, 0, 2, a.total[2], a.lo, a.hi), 0),
-    false,
-    'Primi cinque per minuti e quota del tempo totale.',
-  );
+  const top = topFive(a, true);
   const histogram = state.durationMode === 'hist';
   const detail =
     card(
@@ -306,12 +299,10 @@ function renderOverview(a) {
     );
   const sessions = sessionSummary(a);
   const frequencies = groupSessions(sessions.items, state.sessionMetric);
-  const recap = `<div class="summary-row">
-    <span>Durata mediana per riproduzione <b>${duration(quantile(d, 0.5))}</b></span>
-    <span>Durata media per riproduzione <b>${duration(mean)}</b></span>
-    <span>Minuti medi al giorno <b>${f1(minutes / nd)}</b></span>
-    <span>Minuti medi per giorno attivo <b>${f1(active ? minutes / active : null)}</b></span>
-  </div>`;
+  const recap = smallStats([
+    ['Durata media per riproduzione', duration(mean)],
+    ['Durata mediana per riproduzione', duration(quantile(d, 0.5))],
+  ]);
   mount(
     '<div class="headline overview-summary">' +
       summary +
@@ -319,8 +310,7 @@ function renderOverview(a) {
       trend +
       top +
       '</div>' +
-      recap +
-      fold('durations', 'Durate e statistiche delle riproduzioni', '<div class="grid">' + detail + '</div>') +
+      fold('durations', 'Durate e statistiche delle riproduzioni', recap + '<div class="grid">' + detail + '</div>') +
       sessionDetails(sessions, frequencies) +
       fold(
         'definitions',
@@ -339,11 +329,18 @@ ${DATA.identity?.candidates && !DATA.identity.hasDurations ? '<p>Stime delle dur
 <p>Tutti gli ascolti sono attribuiti alla data e all'ora in cui terminano, secondo il fuso orario${DATA.zone === 'Europe/Rome' ? ' italiano' : ''} (${esc(DATA.zone)}).</p>`,
       ),
   );
+  bind('homeMetric', 'homeMetric', Number);
+  ['clock','play','calendar'].forEach((icon,i) =>
+    document.querySelectorAll('.overview-summary .kpi')[i].querySelector('span').insertAdjacentHTML('afterbegin', outlineIcon(icon)));
   plotSessionFrequencies(frequencies);
+  const monthStep = Math.max(1, Math.ceil(groups.size * 31 / Math.max(1, $('glance').clientWidth - 60)));
   renderPlot('glance', [t], {
-    height: 245,
+    height: 270,
+    margin: { t: 30, b: 42, l: 38 },
     yaxis: { rangemode: 'tozero', tickformat: ',.0f' },
-    xaxis: { nticks: 7 },
+    xaxis: grain === 'month' && groups.size <= 12 && calendar[a.lo].year === calendar[a.hi].year
+      ? { tickmode:'array', tickvals:t.x.filter((_,i)=>i%monthStep===0), ticktext:[...groups.values()].filter((_,i)=>i%monthStep===0).map(g=>months[calendar[g.lo].month]), tickangle:0, tickfont:{size:11} }
+      : { nticks: 7 },
   });
   if (histogram)
     renderPlot(
@@ -428,9 +425,8 @@ function renderTimeline(a) {
         unit,
       ),
     true,
-    'L’indicatore vale per tutta la pagina. Raggruppamento, scala e zoom cambiano solo questo grafico.' +
-      (avg ? ' La media include i giorni senza eventi.' : '') +
-      ([...groups.values()].some((p) => partial(p, grain)) ? ' Gli intervalli al bordo sono parziali.' : ''),
+    'Seleziona una barra per esplorare gli ascolti di quel periodo.' +
+      (avg ? ' La media include i giorni senza ascolti.' : ''),
   );
   const vals = daily.map((v) => value(v, m)),
     dates = daily.map((_, i) => iso(lo + i)),
@@ -480,27 +476,25 @@ function renderTimeline(a) {
       ),
     true,
   );
-  mount('<div class="grid">' + trend + roll + seasons + '</div>');
+  mount(timelineSwitch() + '<div class="grid">' + trend + '<div id="timeDetail" class="grid wide"></div>' + roll + seasons + '</div>');
   bind('timelineMetric', 'timelineMetric', Number);
   bind('timelineScale', 'timelineScale');
   $('timelineAggregation').onchange = (e) => {
     state.timelineAuto = false;
     state.timelineAggregation = e.target.value;
+    state.detailIndex = null;
     render();
     $('timelineAggregation').focus({ preventScroll: true });
   };
   $('annualShortcut').onclick = () => {
     state.timelineAuto = false;
     state.timelineAggregation = 'year';
+    state.detailIndex = null;
     state.timelineScale = 'daily';
     render();
     $('timelineAggregation').focus({ preventScroll: true });
   };
-  renderPlot('timeTrend', [seriesTrace(groups, grain, m, avg, 'bar')], {
-    height: 330,
-    xaxis: { rangeslider: { visible: groups.size > 25, thickness: 0.13 } },
-    yaxis: { title: unit, rangemode: 'tozero' },
-  });
+  drawTimeline(groups, grain, m, avg, unit);
   for (const t of traces)
     t.hovertemplate =
       '%{x|%d/%m/%Y}<br>%{y:' +

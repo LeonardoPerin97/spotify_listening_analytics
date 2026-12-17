@@ -63,6 +63,8 @@ I test in `test_cover_compatibility.py` verificano le funzioni pubbliche del pac
 
 Il test del browser verifica miniature e collegamenti nelle classifiche di brani e album, il ritorno dalla scheda artista, l’esportazione PNG, le dimensioni su schermi piccoli e la Top 5 in Panoramica. Il test JavaScript confronta anche le regole per le edizioni e gli indicatori della scheda artista.
 
+**Verifica del 17 dicembre 2026.** Superati 92 test Python e 29 gruppi JavaScript. In Chromium 158, con la rete disattivata, la demo e lo storico esteso hanno superato le verifiche di navigazione, filtri, controlli, tabelle ed esportazioni. Le nuove prove coprono i dettagli temporali nei cinque raggruppamenti, le fasce orarie, le scoperte con e senza ascolti successivi e la scelta delle copertine. Il controllo sulle barre verifica il riempimento uniforme e la selezione tramite bordo. L’aggiornamento applicato a una copia della versione precedente ha prodotto lo stesso HTML a parità di dati e copertine.
+
 **Verifica del 16 dicembre 2026.** Dopo la riorganizzazione di `spotify_analytics/covers/` sono passati 92 test Python e 25 gruppi di test JavaScript. In Chromium 158 sono state verificate offline la demo e la dashboard dello storico esteso. Con gli stessi dati e le stesse miniature, l’HTML rigenerato e l’output di `--covers status` sono identici byte per byte ai risultati precedenti.
 
 **Verifica del 15 dicembre 2026.** Superati 71 test Python e 23 gruppi di test JavaScript. Percorso offline completato su demo e storico esteso in Chromium 158. I due formati dello stesso import hanno prodotto pagine HTML identiche. Le prove precedenti sono riportate sotto con la rispettiva data.

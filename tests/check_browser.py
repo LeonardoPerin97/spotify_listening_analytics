@@ -24,7 +24,18 @@ def check_legend(page, chart):
 
 def verify(page, demo):
     c, e, select = page.click, page.evaluate, page.select_option
+    def check_controls():
+        assert e("""[...document.querySelectorAll(
+            '#panel select, #panel .step-buttons button, #panel [data-download], #panel [data-png], ' +
+            '#panel .selected .controls button, #panel input:not([type=checkbox])'
+        )].filter(n=>n.getClientRects().length).every(n=>{
+            const style=getComputedStyle(n);
+            return style.fontWeight==='400' && parseFloat(style.height)>=40 && style.borderRadius==='8px'
+              && (!n.matches('select') || style.fontSize==='14px');
+        })""")
+
     page.set_default_timeout(6000)
+    check_controls()
     assert e("document.querySelectorAll('.headline .kpi').length") == 6
     assert page.locator('.overview-summary .entity-icon').count()==3
     assert page.locator('.artist-link svg').count()==0
@@ -44,7 +55,6 @@ def verify(page, demo):
     assert e("""document.querySelector('.headline .kpi:nth-child(2) small').innerText===
              'di cui > 30 s: '+fmt(analyse(0,lastIndex).total[1])+' · '+pct(analyse(0,lastIndex).total[1]/DATA.events.length)""")
     assert e("metrics[1]==='Riproduzioni > 30 s'")
-    active=page.inner_text('.headline .kpi:nth-child(3) small')
     assert e("['.headline .kpi:nth-child(2) small','.leader-minutes'].every(s=>getComputedStyle(document.querySelector(s)).fontWeight==='400')")
     c('#definitions > summary')
     assert page.locator('#definitions li').count()==7
@@ -101,7 +111,16 @@ def verify(page, demo):
         col = next(rows).index('Artisti distinti')
         assert [int(r[col]) for r in rows] == e("datasets.get('sessioni').rows.map(r=>r[4])")
     c('#sessionDetails > summary')
+    assert not page.is_visible('#durations .mini-stats')
+    assert 'Durata media per riproduzione' not in page.inner_text('#panel')
     c('#durations > summary')
+    assert page.is_visible('#durations .mini-stats')
+    assert e('''() => {
+        const a=analyse(0,lastIndex);
+        const values=[...document.querySelectorAll('#durations .mini-stats b')].map(n=>n.textContent);
+        return values.length===2 && values[0]===duration(a.total[2]/1000/a.total[0]) &&
+          values[1]===duration(quantile(a.sortedDurations,0.5)) && glance.data[0].marker.color===barFill;
+    }''')
     page.wait_for_selector('#durationClasses.js-plotly-plot')
     assert e("durationClasses.data[0].y.reduce((a,b)=>a+b)===DATA.events.length")
     assert e('durationClasses.data[0].y.slice(1).reduce((a,b)=>a+b)') == count
@@ -122,6 +141,7 @@ def verify(page, demo):
     assert e("datasets.get('medie_mobili').headers.length===5")
     assert page.locator('#rollingWindow, .compare').count()==0
     assert page.is_visible('#seasonality') and not page.locator('#rawLine,#season').count()
+    check_controls()
     check_legend(page, 'rolling')
     c('#rolling .legendtoggle')
     page.wait_for_function("rolling.data[0].visible==='legendonly'")
@@ -133,7 +153,18 @@ def verify(page, demo):
             select('#timelineAggregation', grain)
             assert e("timeTrend.data.length===1 && timeTrend.data[0].type==='bar'"), (scale,grain)
             assert e("timeTrend.data[0].y.length===datasets.get('serie_temporale').rows.length")
+            assert e("!timeTrend.data[0].marker.pattern && state.detailIndex===timeTrend.data[0].y.length-1")
             assert e("rolling.data.every(t=>t.mode.includes('lines'))")
+    assert e("timeTrend.data[0].marker.color===barFill && detailPlot.data[0].marker.color===barFill")
+    c('#intervalPrev')
+    c('#detailEntity-2')
+    assert e("state.detailEntity===2 && state.detailIndex===timeTrend.data[0].y.length-2")
+    assert e("state.lo===0 && state.hi===lastIndex")
+    assert e("timeTrend.data[0].marker.line.width.indexOf(2)===state.detailIndex")
+    with page.expect_download() as download:
+        c('[data-download=dettaglio_intervallo]')
+    detail=list(csv.reader(io.StringIO(download.value.path().read_text(encoding='utf-8-sig')),delimiter=';'))
+    assert detail[1][:2]==e("['lo','hi'].map(k=>iso(datasets.get('dettaglio_intervallo').opts[k]))")
     c('#annualShortcut')
     e("Plotly.relayout(timeTrend,{'xaxis.range':[0,1]})")
     c('.reset-zoom:visible')
@@ -178,18 +209,27 @@ def verify(page, demo):
     c('#tab-2')
     for w in [390,320,1024,1440]:
         resize(page,w)
-        assert e("heat.data[0].z.flat().length===168")
-        assert e("heat._fullLayout._size.w>180")
-        assert e("heat.data[0].x.length") == (7 if w<500 else 24)
-        assert e('''Math.max(...Array.from(heat.querySelectorAll(".xtick text"),n=>n.getBoundingClientRect().bottom))
-                    < heat.querySelector(".cbfill").getBoundingClientRect().top''')
+        assert e("heat.querySelectorAll('rect title').length===168")
+        assert e("heat.clientWidth>180 && heat.clientWidth===heat.querySelector('svg').width.baseVal.value")
+        assert e("heat.querySelector('svg').height.baseVal.value>600") == (w<500)
+        assert e('''() => {
+            const labels=Array.from(heat.querySelectorAll('text'));
+            const legend=heat.querySelector('rect:last-of-type').getBoundingClientRect();
+            return Math.max(...labels.slice(0,-2).map(n=>n.getBoundingClientRect().bottom)) < legend.top;
+        }''')
+    with page.expect_download() as download:
+        c('[data-png=heat]')
+    assert download.value.path().read_bytes().startswith(b'\x89PNG')
+    check_controls()
     assert page.locator('#inspectHour,#hourRow,#habitsScale').count()==0
     assert page.inner_text('#panel .card h3')=='Ascolti per giorno e ora'
     assert e('''Math.abs(hours.data[0].y.reduce((a,b)=>a+b)-DATA.totalMs/60000/calendar.length)<1e-6''')
     c('#data-giorni_ore > summary')
     page.wait_for_selector('#giorni_ore tbody tr')
     assert page.locator('#giorni_ore tbody tr').count() == 24
-    assert page.inner_text('.kpi:first-child small')==active
+    assert page.locator('.part-row').count()==4
+    assert e("hours.data[0].marker.color===barFill")
+    assert e("datasets.get('giorni_settimana').rows.length===7 && !$('weekday') && !datasets.has('streak')")
     assert not page.locator('#sessionDetails, #data-sessioni, #statistiche_sessioni').count()
     assert not e("datasets.has('sessioni') || datasets.has('statistiche_sessioni')")
     c('#tab-3')
@@ -202,7 +242,7 @@ def verify(page, demo):
     c('#data-distribuzione_artisti_sessione > summary')
     for _ in range(2):
         gap = e('''() => {const a=$('annualData');
-          return a.nextElementSibling.getBoundingClientRect().top-a.getBoundingClientRect().bottom}''')
+          return a.getBoundingClientRect().top-a.previousElementSibling.getBoundingClientRect().bottom}''')
         assert abs(gap-16)<0.01, gap  # Firefox restituisce coordinate frazionarie.
         c('#annualData > summary')
     select('#discoveryEntity','1')
@@ -222,6 +262,19 @@ def verify(page, demo):
         select('#jaccardEntity',entity)
         assert e("$('jaccard').data[0].z.every((r,i)=>r[i]===1 || r[i]===null) && $('jaccard').data[0].z[0][0]===1")
     check_legend(page, 'discovery')
+    check_controls()
+    assert e("Number($('findsYear').value)===calendar[lastIndex].year")
+    select('#findsYear','all')
+    assert e("state.findsEntity===2 && datasets.get('scoperte').rows.length===DATA.albums.length")
+    c('#findsEntity-0')
+    assert e("datasets.get('scoperte').rows.length===DATA.artists.length")
+    c('#findsNext')
+    assert e("state.findsPage===1")
+    c('#findsEntity-1')
+    assert e("state.findsPage===0 && datasets.get('scoperte').rows.length===DATA.tracks.length")
+    select('#findsScope','history')
+    assert e("state.findsScope==='history' && state.findsEntity===1")
+    c('#quotaDetail > summary')
     select('#shareEntity','1')
     select('#diversityMetric','1')
     c('#shares > summary')
@@ -236,6 +289,7 @@ def verify(page, demo):
     if demo:
         assert len(rows)==325 and 'È; "eco"' in rows[1][7]
     c('#tab-4')
+    check_controls()
     assert page.locator('#rankingForm button[type=submit],#applyRankingSize').count()==0
     for invalid in ['0','1001']:
         page.fill('#rankingSize',invalid)
@@ -290,21 +344,38 @@ def verify(page, demo):
     assert e("document.activeElement.dataset.profile") == identity
     assert e("state.rankingSize===200 && state.rankingMetric===0")
     c('#tab-0')
+    c('#homeEntity-2')
+    select('#homeMetric','0')
     c('#openArtistRanking')
+    assert e("state.rankingEntity===2 && state.rankingMetric===0")
     c('#backToSource')
     c('#tab-4')
     assert e("state.rankingSize===200")
     c('#rankingEntity-1')
     select('#rankingMetric','1')
     c('#tab-5')
-    c('[data-artist-view=profile]')
-    assert page.is_visible('#profileMetric') and page.locator('.headline .kpi').count()==6
+    assert not page.locator('[data-artist-view],.profile-grid .leader-track,.profile-grid .green-bar').count()
+    assert page.locator('#profilo tbody tr').count()==3
+    assert e("""() => {
+        const a=analyse(0,lastIndex), p=profileStats(a,state.profileArtist);
+        const cells=[...document.querySelectorAll('.profile-head .kpi')];
+        return cells[1].querySelector('b').textContent===fmt(p.total[0]) &&
+          !cells[1].querySelector('small') &&
+          cells[2].querySelector('b').textContent===fmt(p.total[1]) &&
+          cells[2].querySelector('small').textContent===pct(p.total[1]/p.total[0])+' del totale' &&
+          cells[4].querySelector('b').textContent===humanDate.format(dateOf(p.firstDay)) &&
+          !document.querySelector('.profile-name').innerText.includes('Primo ascolto') &&
+          $('profileForm').getBoundingClientRect().top<=document.querySelector('.profile-heading').getBoundingClientRect().top;
+    }""")
+    assert e("!!document.querySelector('.profile-distribution ~ .profile-grid')")
+    check_controls()
+    assert page.is_visible('#profileMetric') and page.locator('.headline .kpi').count()==8
     assert e('''() => {
         const controls = $('profileMetric').closest('.controls');
-        const above = document.querySelector('.profile-grid').getBoundingClientRect();
+        const above = document.querySelector('.profile-head').getBoundingClientRect();
         const field = controls.getBoundingClientRect();
         const below = controls.nextElementSibling.getBoundingClientRect();
-        return Math.abs(field.top-above.bottom-17)<0.01 && Math.abs(below.top-field.bottom)<0.01;
+        return field.top-above.bottom>=14 && Math.abs(below.top-field.bottom)<0.01;
     }''')
     assert page.input_value('#profileTimeMetric') == '2'
     select('#profileAggregation', 'month')
@@ -332,23 +403,31 @@ def verify(page, demo):
             const width = calendar[state.hi].year - calendar[state.lo].year + 1;
             return rows.length <= 5 && rows.every(el =>
                 el.querySelectorAll('.year-col').length === width &&
-                el.querySelector('.year-high') && el.querySelector('.album-art') &&
+                el.querySelector('.album-art') &&
                 el.querySelector('.album-line span').style.width
             ) && [...document.querySelectorAll('.album-art img')].every(im => im.src.startsWith('data:image/webp;base64,'));
         }""")
     assert page.locator('.record-songs .album-item').count() > 0
+    assert e('''() => {
+        const bars=[...document.querySelectorAll('.year-count:not(:empty) + .year-bar, .album-line span')];
+        return bars.length>1 && new Set(bars.map(n=>getComputedStyle(n).backgroundColor)).size===1;
+    }''')
+    first_date=page.inner_text('.profile-head .kpi:nth-child(5) b')
     # Per un anno, anche parziale, restano album e totali e si recupera la larghezza.
     year = e('String(calendar[artistRows[state.profileArtist][0][0]].year)')
     select('#preset','year')
     select('#year',year)
+    assert page.locator('#profilo tbody tr').count()==11
+    assert first_date==page.inner_text('.profile-head .kpi:nth-child(5) b')
     assert page.locator('.record-songs .album-sub').count() > 0
     assert page.locator('.by-year, .year-strip, .year-col').count() == 0
     assert e("""Math.abs(document.querySelector('.record-songs').clientWidth -
         document.querySelector('.record-albums').clientWidth) <= 1""")
     c('#reset')
     assert page.locator('.year-strip').count() > 0
-    for w in [390, 1280, 1440]:
+    for w in [320, 390, 768, 1024, 1280, 1440]:
         resize(page,w)
+        assert e("new Set([...document.querySelectorAll('.profile-head .kpi')].map(n=>n.offsetLeft)).size")== (2 if w<640 else 4)
         assert e("""[...document.querySelectorAll('.album-item, .album-caption')].every(
             el => el.scrollWidth <= el.clientWidth + 1)""")
     assert page.is_visible('#data-artisti_stesse_sessioni')
@@ -363,7 +442,9 @@ def verify(page, demo):
     c('#data-artista_brani > summary')
     page.wait_for_selector('#artista_brani')
     assert e("document.querySelectorAll('#artista_brani tbody tr').length===datasets.get('artista_brani').rows.length")
-    c('[data-artist-view=comparison]')
+    c('#tab-1')
+    c('#timelineView-comparison')
+    check_controls()
     assert page.is_visible('#artistList') and page.is_visible('#artistSearch')
     assert page.locator('#artisti_selezionati .artist-link').count()>0
     assert page.locator('.artist-link svg').count()==0
@@ -395,10 +476,10 @@ def verify(page, demo):
     c('#defaultArtists')
     assert e('[...state.selectedArtists].join()===artistLeaders().ids.slice(0,3).join()')
     c('#reset')
-    c('[data-artist-view=patterns]')
+    c('#tab-2')
     assert e("artistPatterns instanceof Function && $('artistPatterns')._fullLayout.xaxis.type==='linear'")
     check_legend(page, 'artistPatterns')
-    assert page.locator('#panel .plot').count()==1
+    assert page.locator('#patterns .plot').count()==1
     assert e("$('artistPatterns').data.every(t=>t.marker.symbol==='circle')")
     assert e("$('artistPatterns').data.flatMap(t=>t.x).length===Math.min(50,analyse(0,lastIndex).maps[0].size)")
     with page.expect_download() as download:
@@ -413,10 +494,10 @@ def verify(page, demo):
     assert page.locator('.artist-link svg').count()==0
     c('#intensita_costanza_artisti .artist-link')
     c('#backToSource')
-    assert e('state.artistView==="patterns"')
+    assert e('state.tab===2 && !!document.getElementById("artistPatterns")')
     c('#tab-0')
     c('#tab-5')
-    assert e('state.artistView==="patterns"')
+    assert e('state.tab===5 && !!document.getElementById("profileQuery")')
     assert 'NaN' not in page.inner_text('#panel')
 
 

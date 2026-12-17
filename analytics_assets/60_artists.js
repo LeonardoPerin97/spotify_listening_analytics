@@ -58,22 +58,8 @@ function artistSelectionChanged(rebuild = true, manual = true) {
   $('artistError').textContent = '';
   renderArtistResults();
 }
-function artistViewSwitch() {
-  const options = [
-    ['profile', 'Scheda artista'],
-    ['comparison', 'Andamento nel tempo'],
-    ['patterns', 'Intensità e costanza'],
-  ];
-  return (
-    '<div class="switch" role="group" aria-label="Vista artisti">' +
-    options
-      .map(
-        ([key, title]) =>
-          `<button data-artist-view="${key}" aria-pressed="${state.artistView === key}">${title}</button>`,
-      )
-      .join('') +
-    '</div>'
-  );
+function timelineSwitch() {
+  return segmented('timelineView', [['general', 'Ascolti nel tempo'], ['comparison', 'Confronto tra artisti']], 'Vista temporale');
 }
 // La metrica modifica le colonne annuali. La copertina segue sempre le
 // riproduzioni del periodo, prima per URI e poi per album di quell'URI.
@@ -118,7 +104,6 @@ function albumImage(id) {
 
 function trackYears(info, id, metric) {
   const { counts } = info.series.get(id);
-  const peak = Math.max(...counts);
   const bars = counts.map((n, i) => {
     const year = info.years[i];
     const label = metric === 2 ? f2(n / 60000) : fmt(n);
@@ -126,7 +111,7 @@ function trackYears(info, id, metric) {
     const v = metric === 2 ? n / 60000 : n;
     const tiny = n && v < 1 ? '&lt;1' : fmt(v);
     const compact = v >= 10000 ? fmt(v / 1000) + 'k' : v >= 1000 ? f1(v / 1000) + 'k' : tiny;
-    return `<span class="year-col${n === peak ? ' year-high' : ''}" title="${esc(text)}" aria-label="${esc(text)}">
+    return `<span class="year-col" title="${esc(text)}" aria-label="${esc(text)}">
       <span class="year-count${v >= 1000 ? ' wide-number' : ''}">${n ? compact : ''}</span>
       <span class="year-bar" style="height:${n ? Math.max(2, 42 * n / info.max) : 1}px"></span>
       <span class="year-date">${info.years.length < 6 ? year : '’' + String(year).slice(-2)}</span></span>`;
@@ -237,6 +222,18 @@ function profileTimeSeries(rows, lo, hi, grain, metric) {
   }
   return { groups, trace };
 }
+// I primi album disponibili per riproduzioni, con recupero dallo storico senza duplicati.
+function profileCovers(period, history) {
+  const covers = new Map();
+  for (const sample of new Set([period,history])) {
+    for (const [id] of ranking(sample.albums,2,0,sample.albums.size)) {
+      const image = DATA.covers?.[id];
+      if (image && !covers.has(image)) covers.set(image,id);
+      if (covers.size===3) return [...covers.values()];
+    }
+  }
+  return [...covers.values()];
+}
 function renderArtistProfile(a) {
   const id = state.profileArtist,
     name = DATA.artists[id],
@@ -252,42 +249,46 @@ function renderArtistProfile(a) {
         : f1(ms / 60000) + ' min'
       : f1(ms / 3600000) + ' h';
   const pos = (n) => (n ? '#' + fmt(n) : '—');
+  const date = (i) => (i == null ? '—' : humanDate.format(dateOf(i)));
   const stats = kpis([
     ['Tempo di ascolto', time(p.total[2]), p.total[2] >= 3600000 ? f1(p.total[2] / 60000) + ' min' : null],
-    ['Riproduzioni', fmt(p.total[0]), fmt(p.total[1]) + ' > 30 s'],
-    ['Giorni attivi', fmt(p.days.size)],
+    ['Riproduzioni', fmt(p.total[0])],
+    ['Riproduzioni > 30 s', fmt(p.total[1]), p.total[0] ? pct(p.total[1] / p.total[0]) + ' del totale' : null],
+    activeDayCard(p.days.size, a.hi - a.lo + 1),
+    ['Primo ascolto', date(full.firstDay), whole ? null : 'nello storico'],
     ['Brani distinti', fmt(p.tracks.size), null, 1],
     ['Album distinti', fmt(p.albums.size), null, 2],
     ['Posizione', pos(now), 'per minuti nel periodo'],
   ]);
-  const date = (i) => (i == null ? '—' : humanDate.format(dateOf(i)));
-  const fields = (s, r, lo, hi) => [
-    date(s.firstDay),
-    date(s.lastDay),
-    s.peak ? periodText(s.peak[0]) + ' · ' + time(s.peak[1]) : '—',
-    pos(r),
-    fmt(s.months.size) + ' / ' + fmt(buckets(lo, hi, 'month').size),
-    fmt(s.tracks.size),
-    fmt(s.albums.size),
-  ];
-  const per = fields(p, now, a.lo, a.hi),
-    hist = fields(full, rank, 0, lastIndex);
-  const details = table(
-    'profilo',
-    ['Indicatore', ...(whole ? [] : ['Periodo']), 'Storico'],
-    [
-      'Primo ascolto',
-      'Ultimo ascolto',
-      'Mese di picco',
-      'Posizione',
-      'Mesi attivi',
-      'Brani distinti',
-      'Album distinti',
-    ]
-      .map((l, i) => [l, ...(whole ? [] : [per[i]]), hist[i]])
-      .filter((_, i) => !whole || ![3, 5, 6].includes(i)),
-    { wrap: [0, 1, 2], title: 'Profilo · ' + name },
-  );
+  const comparison = [
+    ['calendar','Primo ascolto',s=>date(s.firstDay)],
+    ['calendar','Ultimo ascolto',s=>date(s.lastDay)],
+    ['peak','Mese di picco',s=>s.peak?periodText(s.peak[0])+' · '+time(s.peak[1]):'—'],
+    ['clock','Tempo di ascolto',s=>time(s.total[2]), s=>s.total[2]/(full.total[2]||1)],
+    ['play','Riproduzioni',s=>fmt(s.total[0]), s=>s.total[0]/(full.total[0]||1)],
+    ['play','Riproduzioni > 30 s',s=>fmt(s.total[1])+' · '+pct(s.total[0]?s.total[1]/s.total[0]:null),s=>s.total[0]?s.total[1]/s.total[0]:null],
+    ['calendar','Giorni attivi',(s,d)=>coverageText(s.days.size,d.days),(s,d)=>s.days.size/d.days],
+    ['calendar','Mesi attivi',(s,d)=>coverageText(s.months.size,d.months),(s,d)=>s.months.size/d.months],
+    [1,'Brani distinti',s=>fmt(s.tracks.size),s=>s.tracks.size/(full.tracks.size||1)],
+    [2,'Album distinti',s=>fmt(s.albums.size),s=>s.albums.size/(full.albums.size||1)],
+    ['rank','Posizione per minuti',(_,d)=>pos(d.rank)],
+  ].filter(([,label])=>!whole || ['Ultimo ascolto','Mese di picco','Mesi attivi'].includes(label));
+  function coverageText(n,d) {return fmt(n)+' su '+fmt(d)+' · '+pct(n/d);}
+  const cols = [
+    {label:'Periodo',stats:p,rank:now,days:a.hi-a.lo+1,months:buckets(a.lo,a.hi,'month').size},
+    {label:'Intero storico',stats:full,rank,days:calendar.length,months:buckets(0,lastIndex,'month').size},
+  ].slice(whole?1:0);
+  const headers=['Indicatore',...cols.map(c=>c.label)];
+  const rows=comparison.map(([,label,show])=>[label,...cols.map(c=>show(c.stats,c))]);
+  datasets.set('profilo',{headers,rows,opts:{title:'Profilo · '+name}});
+  const details=`<div class="card profile-recap"><div class="heading-row"><h3>${whole?'Intero storico':'Periodo e intero storico'}</h3>
+    <button class="csv-action" data-download="profilo" aria-label="Scarica CSV del profilo">CSV ↓</button></div>
+    <table id="profilo"><thead><tr>${headers.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead>
+    <tbody>${comparison.map(([icon,label,,bar],i)=>`<tr><th scope="row">${outlineIcon(icon)}${esc(label)}</th>
+    ${cols.map((c,j)=>`<td>${esc(rows[i][j+1])}${bar?greenBar(bar(c.stats,c)):''}</td>`).join('')}</tr>`).join('')}</tbody></table>
+    ${whole?'':'<p class="note">Le barre confrontano i conteggi con lo storico. Per le percentuali mostrano la quota indicata.</p>'}</div>`;
+  const covers=profileCovers(p,full);
+  const stack=covers.length ? `<div class="sleeves" style="--sleeves:${covers.length}">${covers.map((l,i)=>`<div style="--order:${i}" title="${esc(DATA.albums[l][0])}">${albumImage(l)}</div>`).join('')}</div>`:'';
   const g = state.profileAggregation,
     m = state.profileTimeMetric,
     isTime = m === 2,
@@ -310,7 +311,7 @@ function renderArtistProfile(a) {
         name + ' · ' + indicator,
       ),
     false,
-    'Il tratteggio indica i periodi parziali.',
+
   );
   const peers = p.peers.map(([id, n]) => [DATA.artists[id], fmt(n), pct(n / p.sessions.size)]);
   const companion = card(
@@ -339,25 +340,16 @@ function renderArtistProfile(a) {
   const search = `<form id="profileForm" class="controls"><label>Cerca artista<input id="profileQuery" type="search" list="profileSuggestions" autocomplete="off" value="${esc(name)}" required></label><datalist id="profileSuggestions"></datalist><button type="submit" class="primary">Apri scheda</button><span id="profileError" class="error" role="status"></span></form>`;
   mount(
     backControl() +
-      artistViewSwitch() +
-      search +
-      '<h3 class="profile-heading" tabindex="-1">' +
-      esc(name) +
-      '</h3><div class="headline overview-summary">' +
-      stats +
-      '</div>' +
+      `<div class="card profile-head"><div class="heading-row"><div class="profile-name">${stack}<h3 class="profile-heading" tabindex="-1">${esc(name)}</h3></div>
+        ${search}</div><div class="headline">${stats}</div></div>` +
       (p.total[0]
-        ? '<div class="grid profile-grid">' +
-          timeCard +
-          companion +
-          '</div><section class="profile-distribution" aria-label="Brani e album più ascoltati">' +
-          controls('<strong class="record-artist">' + esc(name) + '</strong>' + choose('profileMetric', 'Distribuzione per', metricOptions, state.profileMetric)) +
+        ? '<section class="profile-distribution" aria-label="Brani e album più ascoltati">' +
+          controls(choose('profileMetric', 'Distribuzione per', metricOptions, state.profileMetric) + '<span class="small">Quote sul totale dell’artista</span>') +
           '<div class="grid">' +
           profileDistribution(p, 1, state.profileMetric, a) +
           profileDistribution(p, 2, state.profileMetric, a) +
-          '</div></section>'
-        : empty('Nessuna riproduzione di questo artista nel periodo.')) +
-      card(whole ? 'Intero storico' : 'Periodo e intero storico', details, true),
+          '</div></section><div class="grid profile-grid">' + timeCard + companion + '</div>'
+        : empty('Nessuna riproduzione di questo artista nel periodo.')) + details,
   );
   setupProfileSearch(id);
   if (!p.total[0]) return;
@@ -382,7 +374,7 @@ function seedArtists() {
 function renderArtists() {
   seedArtists();
   mount(
-    artistViewSwitch() +
+    timelineSwitch() +
       `<div class="card selector">
   <div class="controls">${choose('artistMetric', 'Indicatore', metricOptions, state.artistMetric)}${choose('artistAggregation', 'Raggruppa per', grainOptions, state.artistAggregation)}</div>
   <div class="artistbox"><div><div class="switch" role="group" aria-label="Elenco artisti"><button data-scope="top">Più ascoltati nel periodo</button><button data-scope="all">Tutti</button></div>

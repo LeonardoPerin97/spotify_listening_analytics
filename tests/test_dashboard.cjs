@@ -139,8 +139,9 @@ check('Medie per mese e copertura parziale', () => {
   assert.equal(partial(feb, 'month'), false);
   const plot = seriesTrace(groups, 'month', 2, true);
   assert.equal(plot.type, 'bar');
-  assert.equal(plot.marker.pattern.shape[0], '/');
-  assert.equal(plot.marker.pattern.shape.at(-1), '');
+  assert.equal(plot.marker.pattern, undefined);
+  assert.ok(plot.customdata[0][2].includes('parziale'));
+  assert.equal(plot.customdata.at(-1)[2], '');
   near(plot.y.at(-1), value(feb.v, 2) / 29);
 });
 check('Finestre intere', () => {
@@ -229,7 +230,6 @@ check('Sessioni e compresenze', () => {
   near(stats[4][2], 3.7);
   near(stats[5][2], 3.85);
   assert.equal(sessionSummary(analyse(365, 367)).cut, 0);
-  assert.equal(streaks(analyse(0, 367))[0].join(), '365,367,3');
 });
 check('Posizioni e parità', () => {
   assert.equal(
@@ -334,6 +334,58 @@ check('Classifiche con miniature e Panoramica', () => {
     assert.equal(html.includes('album-art'), e !== 0);
     assert.ok(html.includes('data-profile='));
   }
+  delete DATA.covers;
+});
+check('Intervalli parziali e totali del dettaglio', () => {
+  const parent = analyse(360, 370);
+  for (const [grain] of grainOptions) {
+    const groups = aggregateDays(parent.daily, 360, 370, grain);
+    for (const group of groups.values()) {
+      for (const metric of [0, 1, 2]) {
+        const { trace, step } = intervalData(group, grain, metric);
+        near(trace.y.reduce((a, b) => a + b, 0), value(group.v, metric));
+        if (step === 'hour') assert.equal(trace.x.length, 24);
+        if (step === 'day') assert.equal(trace.x.length, group.days);
+      }
+    }
+  }
+  assert.equal(analyse(360, 370), parent);
+});
+check('Fasce orarie, giorni assenti e giorni senza ascolti', () => {
+  for (const metric of [0, 1, 2]) {
+    const { dayParts, weekday, hours } = habitStats(a, metric);
+    near(dayParts.reduce((t, d) => t + d.share, 0), 1);
+    near(dayParts.reduce((t, d) => t + d.avg, 0), value(a.total, metric) / 2);
+    near(hours.reduce((x, y) => x + y, 0), value(a.total, metric) / 2);
+    assert.equal(weekday.filter(d => d === null).length, 5);
+    assert.equal(weekday[calendar[1].wd], 0);
+  }
+  assert.ok(habitStats(analyse(365, 365), 1).dayParts.every(d => d.share === null));
+});
+check('Scoperte nel periodo e ascolti successivi', () => {
+  const list = discoveryList(365, 367, 1, 'period');
+  assert.equal(list.sorted.length, 2);
+  assert.equal(new Map(list.sorted).get(3), 1);
+  assert.equal(new Map(discoveryList(365, 367, 1, 'history').sorted).get(3), 2);
+  for (const entity of [0, 1, 2]) {
+    for (const [lo, hi] of [[367, 367], [365, 367], [0, 367]]) {
+      for (const scope of ['period', 'history']) {
+        const result = discoveryList(lo, hi, entity, scope);
+        const info = discoverySeries(result, entity);
+        for (const [id, n] of result.sorted)
+          assert.equal(info.series.get(id).values.reduce((a,b) => a+b, 0), n);
+      }
+    }
+  }
+});
+check('Copertine del profilo ordinate per riproduzioni, senza immagini doppie', () => {
+  const period = { albums: new Map([[0, [1, 0, 1000]], [1, [2, 0, 400]]]) };
+  const full = { albums: new Map([...period.albums, [2, [10, 0, 5000]]]) };
+  assert.equal(profileCovers(period, full).length, 0);
+  DATA.covers = {0: 'x', 1: 'y', 2: 'z'};
+  assert.equal(profileCovers(period, full).join(), '1,0,2');
+  DATA.covers[1] = 'x';
+  assert.equal(profileCovers(period, full).join(), '1,2');
   delete DATA.covers;
 });
 console.log(count + ' gruppi superati');

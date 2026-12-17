@@ -1,9 +1,6 @@
 function renderArtistPatterns(a) {
   const { artists, weekCount } = artistPatterns(a);
-  if (!artists.length) {
-    mount(artistViewSwitch() + '<p class="empty">Nessun artista ascoltato nel periodo selezionato.</p>');
-    return;
-  }
+  if (!artists.length) return;
   const { patternLimit: limit, intensityThreshold, consistencyThreshold } = state;
   const fraction = consistencyThreshold / 100;
   const shown = limit ? artists.slice(0, limit) : artists;
@@ -78,9 +75,7 @@ function renderArtistPatterns(a) {
       title: 'Intensità e costanza · soglie ' + intensityThreshold + ' min e ' + consistencyThreshold + '%',
     },
   );
-  mount(
-    artistViewSwitch() +
-      '<section class="card pattern-card"><h3>Intensità e costanza degli artisti</h3>' +
+  $('patterns').innerHTML = '<section class="card pattern-card"><h3>Intensità e costanza degli artisti</h3>' +
       axisNotes +
       (weekCount === 1
         ? '<p class="notice">Con una sola settimana di musica la costanza è del 100% per tutti gli artisti ascoltati.</p>'
@@ -95,8 +90,8 @@ function renderArtistPatterns(a) {
       fmt(artists.length) +
       ' nel periodo. Seleziona un punto per aprire la scheda artista.</p>' +
       dataTable +
-      '</section>',
-  );
+      '</section>';
+  $('patterns').querySelectorAll('[data-table]').forEach(fillTable);
   bind('patternLimit', 'patternLimit', Number);
   bind('intensityThreshold', 'intensityThreshold', Number);
   bind('consistencyThreshold', 'consistencyThreshold', Number);

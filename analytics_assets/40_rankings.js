@@ -157,11 +157,26 @@ async function rankImage(items, e, title) {
     const barTop = y + (e ? 77 : 40);
     ctx.fillStyle = '#e8efe9';
     ctx.fillRect(start, barTop, 1450 - start, 8);
-    ctx.fillStyle = colors[0];
+    ctx.fillStyle = barFill;
     ctx.fillRect(start, barTop, (1450 - start) * item.width, 8);
   });
   const link = document.createElement('a');
   link.download = 'classifica.png';
   link.href = c.toDataURL();
   link.click();
+}
+
+// La categoria della Top 5 è locale alla vista. Il denominatore include l'intero intervallo mostrato.
+function topFive(a, home) {
+  const prop = home ? 'homeEntity' : 'detailEntity', e = state[prop],
+    m = home ? state.homeMetric : state.timelineMetric;
+  const items = rankItems(ranking(a.maps[e], e, m, 5), e, m, a.total[m], a.lo, a.hi);
+  const title = home ? 'Top 5' : 'Top 5 · ' + (a.lo === a.hi ? humanDate.format(dateOf(a.lo)) : compactPeriodName(a.lo,a.hi));
+  return `<div class="card short-ranking">
+    <div class="heading-row"><h3>${title}</h3>${home ? '<button class="jump" id="openArtistRanking">Classifiche</button>' : ''}</div>
+    <div class="compact-filters">${rankingEntityPicker(prop,prop,'')}
+    ${home ? labelledSelect('homeMetric','Indicatore della Top 5',metricOptions,m) : ''}</div>
+    <p class="note">${esc(metrics[m])} e quota sul totale ${home ? 'del periodo' : 'dell’intervallo'}.</p>
+    ${items.length ? rankBars(items,e) : '<p class="note">'+(a.total[0] ? 'Nessun ascolto supera i 30 secondi.' : 'Nessuna riproduzione in queste date.')+'</p>'}
+  </div>`;
 }

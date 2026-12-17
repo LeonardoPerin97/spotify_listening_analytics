@@ -105,11 +105,13 @@ Il calcolo delle sessioni usa timestamp UTC e durate originali. Dal solo giorno 
 | `00_data.js` | Calendario, indici, vettori, `analyse`, `entityPeriods`, classifiche, diversità e statistiche degli artisti. |
 | `10_ui.js` | Componenti, assi e formati, scorrimento delle righe, registro delle tabelle, CSV e PNG. |
 | `20_overview.js` | Panoramica, durate, statistiche delle sessioni con `sessionSummary`, serie e medie mobili simultanee con `moving`. |
-| `25_habits.js` | Mappa, orari e giorni consecutivi con `streaks`. |
+| `22_interval.js` | Selezione nel grafico temporale e dettaglio locale con `intervalData`. La chiamata `analyse(lo, hi, true)` conserva in memoria il periodo generale. |
+| `25_habits.js` | Medie per giorno, ora e fascia oraria con `habitStats`, mappa SVG ed esportazione PNG. |
 | `30_diversity.js` | Varietà, riascolti, `topPeriods`, quota Top 10 e somiglianza tra anni. |
-| `40_rankings.js` | Classifiche del periodo, barre, quote e immagini esportabili. |
+| `32_discoveries.js` | Sintesi delle novità, riascolti e quote. `discoveryList` seleziona le prime comparse e `discoverySeries` calcola le serie della Top 5. |
+| `40_rankings.js` | Top 5 condivisa fra Panoramica e Nel tempo. Classifiche del periodo, barre, quote e immagini esportabili. |
 | `50_patterns.js` | Grafico di intensità e costanza settimanale con minuti e giorni di ascolto in tabella. |
-| `60_artists.js` | Profilo, distribuzioni, compresenze e confronto automatico o manuale. |
+| `60_artists.js` | Scheda artista, distribuzioni e compresenze. Il confronto automatico o manuale si apre in Nel tempo. |
 | `90_navigation.js` | Registro `sections`, filtri, tastiera, ritorno e ridimensionamento. |
 
 ### Stato e prestazioni

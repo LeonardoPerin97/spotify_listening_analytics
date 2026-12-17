@@ -66,7 +66,7 @@ La [guida al riconoscimento dei brani](docs/IDENTITA_BRANI.md) spiega come legge
 
 In **Classifiche** seleziona **Album** o **Brani**. Accanto alla posizione trovi la copertina, il titolo e il nome dell’artista. Seleziona il nome per aprire la scheda. Anche il PNG della classifica include le miniature.
 
-Apri **Artisti → Scheda artista**. Ogni brano mostra la copertina e il titolo dell’album. Se le date selezionate comprendono più anni, trovi anche gli ascolti anno per anno. La barra orizzontale confronta il totale con la prima posizione della stessa classifica. Il verde scuro evidenzia l’anno migliore di ogni brano. Il filtro del periodo e **Distribuzione per** aggiornano anche i grafici annuali.
+Apri **Artisti** e cerca il nome che ti interessa. Ogni brano mostra la copertina e il titolo dell’album. Se le date selezionate comprendono più anni, trovi anche gli ascolti anno per anno. La barra orizzontale confronta il totale con la prima posizione della stessa classifica. Il filtro del periodo e **Distribuzione per** aggiornano anche i grafici annuali.
 
 Per ciascun brano si usa l’edizione con più riproduzioni nel periodo. A parità contano prima il tempo ascoltato e poi la riproduzione più recente. La scelta resta la stessa passando da riproduzioni a minuti.
 
@@ -99,12 +99,12 @@ Nella [guida alle copertine](docs/COPERTINE.md) trovi tutti i comandi, le regole
 
 | Sezione | Cosa puoi fare |
 | --- | --- |
-| Panoramica | Consulta minuti, riproduzioni e giorni attivi, oltre alle tre schede dedicate ad artisti, brani e album distinti. Sotto le riproduzioni trovi numero e percentuale degli ascolti oltre 30 secondi. Sotto le statistiche delle riproduzioni trovi durata e numero di ascolti per sessione. Apri un nome per vederne il profilo. |
-| Nel tempo | Scegli totale o media giornaliera. Confronta la serie giornaliera con le medie mobili a 7, 30 e 365 giorni sullo stesso grafico e consulta la media giornaliera per mese dell’anno. |
-| Abitudini | Esplora la media degli ascolti per giorno e ora e consulta le sequenze di giorni attivi. |
-| Diversità | Esplora scoperte, riascolti, quota Top 10 e somiglianza tra anni. Apri il dettaglio della Top 10 per leggere le quote di ciascuna posizione. |
+| Panoramica | Consulta i totali e le medie. Nella Top 5 scegli artisti, brani o album e un indicatore. Apri **Classifiche** per proseguire con le stesse scelte. Apri **Durate e statistiche delle riproduzioni** per leggere media e mediana per ascolto. Seguono le statistiche delle sessioni e le regole di conteggio. |
+| Nel tempo | Seleziona una barra o usa le frecce sotto il grafico per esplorare le date incluse e la relativa Top 5. Nella stessa sezione trovi medie mobili, medie per mese e **Confronto tra artisti**. |
+| Abitudini | Leggi la mappa per giorno e ora, le medie per fascia oraria e per singola ora. In **Intensità e costanza degli artisti** confronta i minuti per giorno di ascolto e la frequenza settimanale. |
+| Diversità | Confronta novità e riascolti. Puoi scegliere un anno di scoperta e seguire gli ascolti successivi. Apri il dettaglio della quota Top 10 per analizzare le singole posizioni. Restano disponibili la varietà nelle sessioni e la somiglianza tra anni. |
 | Classifiche | La classifica si aggiorna mentre modifichi Top N. Puoi confermare anche con Invio. |
-| Artisti | Cerca un artista, evidenzia un nome nel grafico temporale o esplora intensità e costanza settimanale. In Mostra dati trovi anche minuti totali e giorni di ascolto. Il confronto segue i primi tre finché non cambi la selezione a mano. |
+| Artisti | Cerca un artista per vedere il primo ascolto nello storico, la posizione per minuti ascoltati e il numero e la quota delle riproduzioni oltre 30 secondi. Sotto i brani e gli album preferiti trovi il grafico temporale, gli artisti nelle stesse sessioni e il confronto con lo storico. |
 
 Anno e mese si applicano subito. Per le date personalizzate usa **Applica** o Invio. **Annulla** ripristina le date applicate. Entrambi gli estremi sono inclusi. Lo zoom agisce solo sul grafico. La selezione corrente rimane in memoria fino al ricaricamento della pagina.
 

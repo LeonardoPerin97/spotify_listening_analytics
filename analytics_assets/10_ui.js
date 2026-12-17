@@ -26,11 +26,11 @@ const entitySymbols = [
 function entityIcon(index) {
   return `<svg class="entity-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${entitySymbols[index]}</svg>`;
 }
-function rankingEntityPicker(id) {
-  return `<div class="ranking-entity-control"><span class="control-label">Classifica</span><div class="entity-picker" role="group" aria-label="Tipo di classifica">${entities
+function rankingEntityPicker(id, field = "rankingEntity", caption = "Classifica") {
+  return `<div class="ranking-entity-control">${caption ? `<span class="control-label">${caption}</span>` : ""}<div class="entity-picker" role="group" aria-label="Categoria">${entities
     .map(
       (name, entity) =>
-        `<button id="${id}-${entity}" type="button" data-ranking-entity="${entity}" aria-pressed="${state.rankingEntity === entity}">${entityIcon(entity)}${name}</button>`,
+        `<button id="${id}-${entity}" type="button" data-entity-field="${field}" value="${entity}" aria-pressed="${state[field] === entity}">${entityIcon(entity)}${name}</button>`,
     )
     .join('')}</div></div>`;
 }
@@ -72,8 +72,12 @@ function downloadCsv(name, rows) {
 function line(x, y, name, color) {
   return { type: 'scatter', mode: 'lines', x, y, name, line: { color, width: 2 }, connectgaps: false };
 }
+// Un solo riempimento per le barre. Le serie multiple possono indicare il proprio colore.
+const barFill = typeof getComputedStyle === 'function'
+  ? getComputedStyle(document.documentElement).getPropertyValue('--bar-fill').trim()
+  : '#35a261';
 function bar(x, y, name, color) {
-  return { type: 'bar', x, y, name, marker: { color: color || colors[0] } };
+  return { type: 'bar', x, y, name, marker: { color: color || barFill } };
 }
 function bind(id, prop, cast = (value) => value) {
   $(id).onchange = (event) => {
@@ -144,7 +148,7 @@ function fillTable(node) {
 }
 function exportRows(id) {
   const { headers, rows, opts } = datasets.get(id);
-  const meta = [iso(state.lo), iso(state.hi), DATA.zone, opts.title || id.replaceAll('_', ' ')];
+  const meta = [iso(opts.lo ?? state.lo), iso(opts.hi ?? state.hi), DATA.zone, opts.title || id.replaceAll('_', ' ')];
   downloadCsv(id + '_' + meta[0] + '_' + meta[1], [
     ['Dal', 'Al', 'Fuso', 'Analisi', ...headers],
     ...rows.map((r) => [...meta, ...r]),
@@ -285,9 +289,10 @@ async function exportImage(id) {
   const context = datasets.get(descriptor)?.opts.title;
   const title =
     context && !heading.toLowerCase().includes(context.toLowerCase()) ? heading + ' · ' + context : heading;
-  const when = periodName(state.lo, state.hi) + ' · ' + DATA.zone;
+  const scope = datasets.get(descriptor)?.opts;
+  const when = periodName(scope?.lo ?? state.lo, scope?.hi ?? state.hi) + ' · ' + DATA.zone;
   const img = new Image();
-  img.src =
+  img.src = n.exportSvg ? n.exportSvg() :
     id === 'artistTrend'
       ? await artistTrendForExport(n)
       : await Plotly.toImage(n, { format: 'png', scale: 2 });
@@ -331,20 +336,15 @@ function partial(p, grain) {
 function seriesTrace(groups, grain, m, daily = false, type = 'bar') {
   const x = [],
     y = [],
-    customdata = [],
-    pattern = [];
+    customdata = [];
   for (const [k, g] of groups) {
     const part = partial(g, grain);
     x.push(periodText(k));
     y.push(value(g.v, m) / (daily ? g.days : 1));
     customdata.push([compactPeriodName(g.lo, g.hi), g.days, part ? ' · parziale' : '']);
-    pattern.push(part ? '/' : '');
   }
   const unit = metrics[m] + (daily ? ' / giorno' : '');
   const t = type === 'line' ? line(x, y, unit, colors[0]) : bar(x, y, unit);
-  if (t.type === 'bar' && pattern.includes('/')) {
-    t.marker.pattern = { shape: pattern, size: 6, solidity: 0.64, fgopacity: 1 };
-  }
   return {
     ...t,
     customdata,
@@ -366,4 +366,35 @@ function backControl() {
   return returnPoint
     ? `<button class="back" id="backToSource">‹ Torna a ${esc(returnPoint.label)}</button>`
     : '';
+}
+
+// Simboli e barre condivisi dalle schede di sintesi.
+const outlinePaths = {
+  clock: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',
+  play: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M10 8l6 4-6 4Z',
+  calendar: 'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18M9 15l2 2 4-4',
+  sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  rise: 'M2 18h20M4 21h16M6 15a6 6 0 1 1 12 0M12 6V2m-3 3 3-3 3 3M2 14h1m18 0h1M4 8l1 1m14 0 1-1',
+  set: 'M2 18h20M4 21h16M6 15a6 6 0 1 1 12 0M12 2v4m-3-3 3 3 3-3M2 14h1m18 0h1M4 8l1 1m14 0 1-1',
+  moon: 'M21 13a9.5 9.5 0 1 1-10-10 7.8 7.8 0 0 0 10 10ZM18 2v5m-2.5-2.5h5',
+  peak: 'M2 19l7-12 5 8 3-5 5 9z',
+  rank: 'M4 9h16M4 15h16M10 3L7 21M17 3l-3 18',
+  spark: 'M11 3l2.2 6.7L20 12l-6.8 2.3L11 21l-2.3-6.7L2 12l6.7-2.3ZM20 2v5m-2.5-2.5h5',
+};
+function outlineIcon(name) {
+  return typeof name === 'number' ? entityIcon(name) :
+    `<svg class="outline-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${outlinePaths[name]}"/></svg>`;
+}
+function greenBar(ratio) {
+  return `<span class="green-bar" aria-hidden="true"><i style="width:${100 * (ratio ?? 0)}%"></i></span>`;
+}
+function smallStats(items) {
+  return '<div class="mini-stats">' + items.map(([l,v]) =>
+    `<div><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join('') + '</div>';
+}
+function labelledSelect(id, label, options, current) {
+  return `<label><span class="visually-hidden">${esc(label)}</span>${select(id,options,current)}</label>`;
+}
+function stepButtons(id, label, index, length) {
+  return `<div class="step-buttons"><button id="${id}Prev" aria-label="${label} precedente" ${index === 0 ? 'disabled' : ''}>‹</button><button id="${id}Next" aria-label="${label} successivo" ${index + 1 >= length ? 'disabled' : ''}>›</button></div>`;
 }

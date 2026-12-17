@@ -145,11 +145,6 @@ function renderDiversity(a) {
       ? ['Già presenti', 'Nuovi · artista noto', 'Nuovi · artista nuovo']
       : ['Già presenti', 'Nuovi nello storico'];
   const all = a.lo === 0 && a.hi === lastIndex;
-  const cards = ['Artists', 'Tracks', 'Albums'].map((k, i) => [
-    entities[i] + ' distinti',
-    fmt(total[k.toLowerCase()]),
-    all ? 'Nell’intero storico' : fmt(total['new' + k]) + ' nuovi nello storico',
-  ]);
   const ctrls = controls(
     choose('discoveryEntity', 'Mostra', entityOptions, e) +
       choose('discoveryGrain', 'Raggruppa per', periodOptions, g) +
@@ -224,17 +219,8 @@ function renderDiversity(a) {
       ' dei brani compare una sola volta. La tabella conserva le frequenze esatte.',
   );
   mount(
-    kpis([
-      ...cards,
-      [
-        'Quota di riascolti',
-        pct(total.repeatShare),
-        [
-          fmt(total.repeat) + ' su ' + fmt(a.total[0]),
-          'Riproduzioni di brani già ascoltati almeno una volta in passato.',
-        ],
-      ],
-    ]) +
+    diversitySummary(a,total,all) +
+      fold('quotaDetail','Quota Top 10 nel tempo',quota.html) +
       card(
         'Varietà e scoperte',
         ctrls +
@@ -262,8 +248,7 @@ function renderDiversity(a) {
           (e === 1 ? 'Un artista è nuovo se compare per la prima volta nello stesso intervallo. ' : '') +
           (a.lo === 0 ? 'Il primo intervallo non ha uno storico precedente. ' : ''),
       ) +
-      yearly +
-      quota.html +
+
       card(
         'Riascolti per anno',
         plotBox('repeat') +
@@ -275,10 +260,11 @@ function renderDiversity(a) {
           ),
         true,
       ) +
-      details +
       variety.html +
-      similarity,
+      details +
+      similarity + yearly,
   );
+  drawDiscoveries(a);
   quota.draw();
   variety.draw();
   bind('jaccardEntity', 'jaccardEntity', Number);
@@ -457,7 +443,7 @@ function topShareCard(a) {
 
   const filter = controls(
     choose('shareEntity', 'Top 10', entityOptions, e) +
-      choose('diversityMetric', 'Indicatore', metricOptions, m) +
+  
       choose('shareGrain', 'Raggruppa per', periodOptions, g),
   );
   const traces = shareTraces(periods, tops, m, e, x);
@@ -475,7 +461,7 @@ function topShareCard(a) {
     'Dal verde scuro del primo posto al verde chiaro del decimo. Il grigio indica la quota fuori dalla Top 10.',
   );
   const html = card(
-    'Quota Top 10',
+    'Quota Top 10 · '+metrics[m].toLowerCase(),
     filter +
       (share == null
         ? empty('Nessuna riproduzione per questo indicatore.')

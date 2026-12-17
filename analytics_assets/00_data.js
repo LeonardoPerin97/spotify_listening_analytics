@@ -117,7 +117,15 @@ const state = {
   shareGrain: 'year',
   shareEntity: 0,
   highlight: '',
-  artistView: 'profile',
+  timelineView: 'general',
+  homeEntity: 0,
+  homeMetric: 2,
+  detailEntity: 0,
+  detailIndex: null,
+  findsEntity: 2,
+  findsYear: '',
+  findsScope: 'period',
+  findsPage: 0,
   patternLimit: 50,
   intensityThreshold: 20,
   consistencyThreshold: 50,
@@ -240,7 +248,7 @@ function lowerBoundDay(rows, day) {
 }
 let cache = null;
 // Un'unica scansione del periodo costruisce le tabelle riusate dalle sezioni della dashboard.
-function analyse(lo, hi) {
+function analyse(lo, hi, keepMain = false) {
   if (cache && cache.lo === lo && cache.hi === hi) return cache;
   const total = vec(),
     daily = Array.from({ length: hi - lo + 1 }, vec),
@@ -272,8 +280,9 @@ function analyse(lo, hi) {
       year.repeat++;
     }
   }
-  cache = { lo, hi, total, daily, heat, maps, annual, durations, repeat };
-  return cache;
+  const result = { lo, hi, total, daily, heat, maps, annual, durations, repeat };
+  if (!keepMain) cache = result;
+  return result;
 }
 // Serie contigue entro il filtro, compresi mesi vuoti ed estremi parziali.
 function entityPeriods(a, entity, grain) {
