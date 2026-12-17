@@ -1,4 +1,5 @@
 """Verifiche locali con servizi simulati, senza inviare lo storico in rete."""
+import base64
 import io
 import json
 import tempfile
@@ -73,7 +74,7 @@ class CoverJobs(unittest.TestCase):
             covers.sync(self.root, events, 'top:7', client=self.client)
             covers.sync(self.root, events, 'all', client=self.client)
         self.assertEqual(len(calls), 2)
-        self.assertEqual(len(list((self.root / 'images').glob('*.webp'))), 10)
+        self.assertEqual(len(list((self.root / 'downloaded').glob('*/*.webp'))), 10)
         self.assertEqual(self.client.catalog.hits, 3)
 
     def test_paginated_catalog_resume_rejects_ambiguous_and_other_credits(self):
@@ -102,7 +103,7 @@ class CoverJobs(unittest.TestCase):
             covers.sync(self.root, [event(1)], 'all', client=self.client)
         self.assertEqual(self.client.mb.requests, 7)
         self.assertFalse(self.client.mb.paused)
-        self.assertEqual(len(list((self.root / 'images').glob('*.webp'))), 1)
+        self.assertEqual(len(list((self.root / 'downloaded').glob('*/*.webp'))), 1)
         self.assertGreaterEqual(max(call.args[0] for call in self.client.cancel.wait.call_args_list), 63)
         self.assertFalse(cache.pauses_in_effect(self.root))
 
@@ -112,10 +113,11 @@ class CoverJobs(unittest.TestCase):
         with patch.object(downloader, 'urlopen', side_effect=[busy, response, io.BytesIO(self.image)]):
             covers.sync(self.root, [event(1)], 'quick', client=self.client)
         self.assertGreater(self.client.cancel.wait.call_args.args[0], 298)
-        self.assertEqual(len(list((self.root / 'images').glob('*.webp'))), 1)
+        self.assertEqual(len(list((self.root / 'downloaded').glob('*/*.webp'))), 1)
 
     def test_status_read_only_during_download(self):
-        (self.root/'progress.jsonl').write_bytes(
+        (self.root/'cache').mkdir()
+        (self.root/'cache/progress.jsonl').write_bytes(
             (json.dumps([cache.key('Band','1'),dict(status='error')])+'\n{"truncated"').encode())
         with patch.object(downloader, 'urlopen') as get:
             covers.sync(self.root, [event(1),event(2)], 'status')
@@ -157,7 +159,12 @@ class CoverJobs(unittest.TestCase):
         with patch.object(downloader, 'urlopen') as send:
             covers.sync(self.root, [event(2)], 'quick')
         send.assert_not_called()
-        self.assertEqual((self.root/'images'/(cache.key('Band','2')+'.webp')).read_bytes(), self.thumb)
+        self.assertFalse((self.root/'downloaded/Band/2.webp').exists())
+        self.assertEqual(base64.b64decode(covers.embedded(self.root, [('2','Band')])[0]), self.thumb)
+        output = io.StringIO()
+        with redirect_stdout(output):
+            covers.sync(self.root, [event(2)], 'status')
+        self.assertIn('Archivio: 1/1', output.getvalue())
 
     def test_commons_licensed_fallback(self):
         hits = {'results':{'bindings':[{'image':{'value':'http://commons.wikimedia.org/wiki/Special:FilePath/Album_cover.jpg'}}]}}

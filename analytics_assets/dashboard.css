@@ -1832,20 +1832,6 @@ td .artist-link {
     gap: 14px;
   }
 }
-.top-summary strong {
-  font-size: 1.55rem;
-  color: var(--accent);
-  margin-right: 0.3em;
-}
-#shares {
-  margin-bottom: 0;
-}
-#shares .card {
-  padding: 8px 0;
-  border: none;
-  box-shadow: none;
-}
-
 /* Scheda artista: la larghezza utile dipende anche dalla barra di navigazione. */
 .profile-distribution { container: records / inline-size; }
 .profile-distribution > .controls {
@@ -1970,6 +1956,7 @@ body:has(#profileMetric:focus) #quickPeriod { visibility: hidden; }
   border-radius: 7px;
   box-shadow: 0 0 0 1px #16301c0b;
 }
+:is(#rankingChart,.short-ranking) .artist-art { border-radius: 50%; }
 :is(#rankingChart,.short-ranking) .album-art svg { width: 26px; height: 26px; color: #72947b; }
 :is(#rankingChart,.short-ranking) .with-art .leader-name { line-height: 1.28; letter-spacing: -.25px; }
 :is(#rankingChart,.short-ranking) .with-art .leader-minutes {
@@ -2061,9 +2048,6 @@ body:has(#profileMetric:focus) #quickPeriod { visibility: hidden; }
 .short-ranking .leaders {margin:0}
 .short-ranking .leader-row {min-height:0;flex-wrap:wrap;gap:3px 8px}
 .short-ranking .leader-name,.short-ranking .leader-name .artist-link {font-size:15px}
-.short-ranking .leaders:not(.with-art) li {padding-block:12px}
-.short-ranking .leaders:not(.with-art) li+li {border-top:1px solid #eef2ee}
-.short-ranking .leaders:not(.with-art) li::before {top:15px}
 .short-ranking .leaders li > div {min-width:0}
 .short-ranking .leader-track {height:5px}
 #panel .short-ranking .entity-picker button {padding-inline:8px}
@@ -2120,10 +2104,17 @@ body:has(#profileMetric:focus) #quickPeriod { visibility: hidden; }
 .share-heading {border-top:1px solid var(--line);padding-top:17px;margin-bottom:15px}
 .quota-line {display:grid;grid-template-columns:60px 1fr 56px;gap:10px;align-items:center;margin-top:13px;font-size:14px}
 .quota-line span:last-child {text-align:right}
+.discovery-pair:has(#findsToggle[aria-expanded=true]) {align-items:start}
+.discovery-pair + .card {margin-top:16px}
 #finds {container: finds / inline-size}
+#findsToggle {display:block;margin:10px auto 0;color:var(--accent);border:1px solid var(--field-edge);
+  background:white;min-height:var(--control-h);border-radius:var(--field-radius);font-size:14px}
+#findsToggle:hover {background:#f1f8f3;border-color:#76a98a}
+#findItems .find-item[hidden] {display:none}
 #finds .compact-filters {gap:8px}
 .find-options {margin:10px 0}
-.find-options label {flex:1}
+.find-options label {flex:1 1 198px}
+.find-options label:last-child {flex-basis:218px}
 .find-options select {width:100%}
 .find-item {padding:16px 0 8px}
 .find-item+.find-item {border-top:1px solid var(--line)}
@@ -2133,15 +2124,12 @@ body:has(#profileMetric:focus) #quickPeriod { visibility: hidden; }
 .find-meta .heading-row {gap:3px 6px}
 .find-meta .first-listen {margin-top:7px}
 .find-meta .first-listen svg {margin-right:4px;width:16px;height:16px}
-.find-bars {display:flex;gap:2px;height:44px;margin:26px 0 24px;align-items:flex-end}
+.find-bars {display:flex;gap:2px;height:44px;margin:14px 0 24px;align-items:flex-end}
 .find-bars > span {position:relative;display:flex;height:100%;flex:1;align-items:end;justify-content:center;min-width:0}
 .find-bars i {position:relative;width:min(75%,38px);background:var(--bar-fill);border-radius:3px 3px 0 0;min-height:2px}
 .find-bars i[style="height:0%"] {background:var(--bar-track)}
-.find-bars b,.find-bars small {position:absolute;text-align:center;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:12px;line-height:1.1}
-.find-bars b {font-style:normal;color:var(--accent);bottom:calc(100% + 5px)}
+.find-bars small {position:absolute;text-align:center;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:12px;line-height:1.1}
 .find-bars small {top:calc(100% + 6px);color:var(--muted)}
-#quotaDetail .card {border:0;box-shadow:none;padding:6px 0}
-#quotaDetail + .card {margin-top:16px}
 @container finds (max-width:390px) {
   .find-meta {grid-template-columns:56px minmax(0,1fr);gap:10px}
   .find-bars small {font-size:10px}
@@ -2190,7 +2178,6 @@ body:has(#profileMetric:focus) #quickPeriod { visibility: hidden; }
 #profilo tbody th {font-size:14px;color:var(--ink);font-weight:540;background:transparent}
 #profilo th svg {margin-right:9px}
 #profilo td .green-bar {margin:6px 0 0 auto;max-width:205px}
-#profilo + .note {margin:13px 0 0}
 @container profile (min-width:640px) and (max-width:820px) {
   .profile-head #profileQuery {width:clamp(210px,35cqi,285px)}
   .profile-head .headline .kpi:not(:nth-child(4n+1)) {padding-left:10px}

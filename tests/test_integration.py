@@ -75,6 +75,59 @@ class Integration(unittest.TestCase):
         self.assertIn('Dashboard aggiornata', self.execute())
         self.assertEqual(before, self.snapshot())
 
+    def test_manual_covers_invalidate_only_the_report(self):
+        from PIL import Image
+        from spotify_analytics.covers.cache import key, checkpoint
+
+        self.audio.write_text(json.dumps([event()]))
+        folder = self.root / 'data/covers'
+        album = folder / 'local/Duo/ABC.png'
+        track = folder / 'local_tracks/Duo/Prova.jpg'
+        cache = folder / 'downloaded/Duo/ABC.webp'
+        checkpoint(folder, {key('Duo','ABC'): dict(status='found', artist='Duo', album='ABC',
+                                                    path=cache.relative_to(folder).as_posix())})
+        for path in (album, track, cache):
+            path.parent.mkdir(parents=True)
+        Image.new('RGB', (12, 12), 'red').save(cache)
+        old = cache.read_bytes()
+
+        def run():
+            self.execute()
+            script = self.report.read_text(encoding="utf-8").split("const DATA = ", 1)[1]
+            return json.JSONDecoder().raw_decode(script)[0]
+
+        before = run()
+        stamp = self.csv.stat().st_mtime_ns
+        Image.new('RGB', (12, 12), 'blue').save(album)
+        blue = run()
+        self.assertNotEqual(before['covers'], blue['covers'])
+        self.assertIn('Dashboard aggiornata', self.execute())
+        Image.new('RGB', (12, 12), 'yellow').save(album)
+        os.utime(album, (10, 10))
+        yellow = run()
+        self.assertNotEqual(blue['covers'], yellow['covers'])
+        rules = folder / 'track_albums.csv'
+        rules.write_text('Artista;Brano;Album\nDuo;Prova;ABC\n', encoding='utf-8-sig')
+        self.assertEqual(run()['trackCoverAlbums'], {'0': 0})
+        Image.new('RGB', (15, 15), 'green').save(track)
+        override = run()
+        self.assertIn('0', override['trackCovers'])
+        self.assertEqual(override['covers'], yellow['covers'])
+        self.assertEqual(override['events'], before['events'])
+        photo = folder / 'local_artists/Duo.jpg'
+        photo.parent.mkdir()
+        Image.new('RGB', (12, 12), 'red').save(photo)
+        portrait = run()
+        self.assertEqual(portrait['covers'], override['covers'])
+        self.assertIn('0', portrait['artistPhotos'])
+        Image.new('RGB', (12, 12), 'green').save(photo)
+        self.assertNotEqual(run()['artistPhotos'], portrait['artistPhotos'])
+        for path in (album, track, rules, photo):
+            path.unlink()
+        self.assertEqual(run(), before)
+        self.assertEqual(cache.read_bytes(), old)
+        self.assertEqual(self.csv.stat().st_mtime_ns, stamp)
+
     def test_no_state_and_backdated_input(self):
         self.audio.write_text(json.dumps([event()]))
         self.execute()
@@ -102,7 +155,7 @@ class Integration(unittest.TestCase):
         self.assertEqual(load_data(self.csv, 'UTC')['totalMs'], 12345)
 
     def test_markers_and_latest_name(self):
-        (self.root / 'analytics_assets/dashboard.js').write_text('/* vecchio sorgente */')
+        (self.root / 'analytics_assets/notes.js').write_text('/* script non numerato */')
         rows = [event(), event(ts='2024-01-02T00:00:00Z', title='/* APP */')]
         rows[1].update(master_metadata_album_artist_name='/* DATA */',
                        master_metadata_album_album_name='/* PLOTLY */')
@@ -117,7 +170,7 @@ class Integration(unittest.TestCase):
         self.assertEqual(data['tracks'][1][1], '<!-- CSS --></script>')
         self.assertEqual(html.count('/* APP */'), 1)
         self.assertIn('function renderOverview(', html)
-        self.assertNotIn('/* vecchio sorgente */', html)
+        self.assertNotIn('/* script non numerato */', html)
         output = json.loads(self.check.read_text())['output']
         self.assertEqual(output['empty_strings'][FIELDS[5]], 1)
         self.assertEqual(output['whitespace_only'][FIELDS[4]], 1)

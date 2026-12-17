@@ -6,7 +6,7 @@ Ogni riproduzione appartiene all’artista dell’album indicato nello storico S
 
 | Caso | Come viene contato |
 | --- | --- |
-| Il nome è identico | Una voce, come nelle versioni precedenti |
+| Il nome è identico | Una sola voce |
 | Cambiano solo le maiuscole e il profilo Spotify è lo stesso | Una voce con il nome del profilo verificato |
 | Cambiano solo le maiuscole ma i profili verificati sono diversi | Voci separate, anche se compare uno stesso URI brano |
 | Mancano uno o più ID artista e le grafie condividono almeno un URI brano | Una voce se non esistono ID in conflitto |

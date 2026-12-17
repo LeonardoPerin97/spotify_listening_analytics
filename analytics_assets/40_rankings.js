@@ -1,5 +1,24 @@
 // Stessa scelta dell'edizione usata nella scheda artista, sul solo periodo attivo.
 const rankingArtistIds = new Map(DATA.artists.map((name, i) => [name, i]));
+// La miniatura dell'artista segue le riproduzioni, indipendentemente dalla metrica.
+function rankingArtistImage(id, lo, hi) {
+  const photo = DATA.artistPhotos?.[id];
+  if (photo || !DATA.covers) return photo;
+  const rows = artistRows[id];
+  function bestCover(from, to) {
+    const albums = new Map();
+    const stop = lowerBoundDay(rows, to + 1);
+    for (let i = lowerBoundDay(rows, from); i < stop; i++) {
+      const row = rows[i], album = row[5];
+      if (DATA.covers[album]) addMap(albums, album, row[2]);
+    }
+    const best = ranking(albums, 2, 0, 1)[0];
+    return best && DATA.covers[best[0]];
+  }
+  const cover = bestCover(lo, hi);
+  return cover || (lo === 0 && hi === lastIndex ? undefined : bestCover(0, lastIndex));
+}
+
 function rankItems(entries, e, m, total, lo, hi) {
   const songs = e === 1 ? trackBreakdown(entries, DATA.events, lo, hi, m).series : null;
   return entries.map(([id, v]) => {
@@ -7,7 +26,9 @@ function rankItems(entries, e, m, total, lo, hi) {
     return {
       title: e === 1 ? trackName(id) : e === 2 ? DATA.albums[id][0] : artist,
       artist, artistId: e === 0 ? id : rankingArtistIds.get(artist),
-      album: e === 1 ? songs.get(id).album : e === 2 ? id : null,
+      portrait: e === 0 ? rankingArtistImage(id, lo, hi) : undefined,
+      trackId: e === 1 ? id : undefined,
+      album: e === 1 ? trackCover(id, songs.get(id).album) : e === 2 ? id : null,
       amount: labelValue(value(v, m), m) + ' ' + unitFor(m),
       share: pct(v[m] / total),
       width: v[m] / entries[0][1][m],
@@ -15,16 +36,16 @@ function rankItems(entries, e, m, total, lo, hi) {
   });
 }
 function rankBars(items, e) {
-  const rows = items.map(({title, artist, artistId, album, amount, share, width}) => {
+  const rows = items.map(({title, artist, artistId, album, trackId, portrait, amount, share, width}) => {
     const by = artistId === undefined ? esc(artist) : artistLink(artistId, artist);
-    return `<li>${e ? albumImage(album) : ''}<div>
+    return `<li>${e ? albumImage(album, trackId) : artThumbnail(portrait, true)}<div>
       <div class="leader-row"><span class="leader-name">${e ? esc(title) : by}</span>
       <span class="leader-minutes">${amount}${e ? '<span class="mid">·</span>' : ' · '}${share}</span></div>
       ${e ? '<div class="album-sub">' + by + '</div>' : ''}
       <div class="leader-track" aria-hidden="true"><i style="width:${100 * width}%"></i></div>
     </div></li>`;
   });
-  return '<ol class="leaders' + (e ? ' with-art' : '') + '">' + rows.join('') + '</ol>';
+  return '<ol class="leaders with-art">' + rows.join('') + '</ol>';
 }
 function renderRankings(a) {
   const form = `<form id="rankingForm" class="controls">${rankingEntityPicker('rankingEntity')}${choose('rankingMetric', 'Indicatore', metricOptions, state.rankingMetric)}${control('Top N', `<input id="rankingSize" type="number" min="1" max="1000" step="1" required value="${esc(state.rankingSize)}">`)}</form>`;
@@ -102,7 +123,7 @@ function renderRankingResults(a) {
 }
 async function rankImage(items, e, title) {
   const c = document.createElement('canvas'), ctx = c.getContext('2d');
-  const step = e ? 106 : 62, start = e ? 194 : 92;
+  const step = e ? 106 : 86, start = e ? 194 : 178;
   const images = [...$('rankingChart').querySelectorAll('li')].map(li => li.querySelector('img'));
   const when = periodName(state.lo, state.hi) + ' · ' + DATA.zone;
   await Promise.all(images.map(img => img && img.decode().catch(() => null)));
@@ -120,41 +141,52 @@ async function rankImage(items, e, title) {
     ctx.fillStyle = '#17783c';
     ctx.font = 'bold 20px system-ui';
     ctx.textAlign = 'left';
-    ctx.fillText(String(i + 1).padStart(2, '0'), 40, y + (e ? 51 : 28));
-    if (e) {
-      const img = images[i];
-      ctx.save();
-      ctx.beginPath();
-      if (ctx.roundRect) ctx.roundRect(94, y + 6, 80, 80, 9);
-      else ctx.rect(94, y + 6, 80, 80);
-      ctx.clip();
-      if (img?.naturalWidth) {
-        const size = Math.min(img.naturalWidth, img.naturalHeight);
-        ctx.drawImage(img, (img.naturalWidth-size)/2, (img.naturalHeight-size)/2, size, size, 94, y+6, 80, 80);
-      } else {
-        ctx.fillStyle = '#edf5ef';
-        ctx.fillRect(94, y + 6, 80, 80);
-        ctx.strokeStyle = '#72947b';
-        ctx.lineWidth = 3;
+    const side = e ? 80 : 64, center = 94 + side / 2, mid = y + 6 + side / 2;
+    ctx.fillText(String(i + 1).padStart(2, '0'), 40, mid + 6);
+    const img = images[i];
+    ctx.save();
+    ctx.beginPath();
+    if (!e) ctx.arc(center, mid, side / 2, 0, 2 * Math.PI);
+    else if (ctx.roundRect) ctx.roundRect(94, y + 6, side, side, 9);
+    else ctx.rect(94, y + 6, side, side);
+    ctx.clip();
+    if (img?.naturalWidth) {
+      const size = Math.min(img.naturalWidth, img.naturalHeight);
+      ctx.drawImage(img, (img.naturalWidth-size)/2, (img.naturalHeight-size)/2, size, size, 94, y+6, side, side);
+    } else {
+      ctx.fillStyle = '#edf5ef';
+      ctx.fillRect(94, y + 6, side, side);
+      ctx.strokeStyle = '#72947b';
+      ctx.lineWidth = 3;
+      if (e) {
         for (const radius of [18, 5]) {
           ctx.beginPath();
-          ctx.arc(134, y + 46, radius, 0, 2 * Math.PI);
+          ctx.arc(center, mid, radius, 0, 2 * Math.PI);
           ctx.stroke();
         }
+      } else {
+        ctx.beginPath();
+        ctx.arc(center, mid - 7, 7, 0, 2 * Math.PI);
+        ctx.moveTo(center - 14, mid + 15);
+        ctx.bezierCurveTo(center - 14, mid, center + 14, mid, center + 14, mid + 15);
+        ctx.stroke();
       }
-      ctx.restore();
+    }
+    ctx.restore();
+    if (e) {
       ctx.fillStyle = '#4d6054';
       ctx.font = '21px system-ui';
       ctx.fillText(item.artist, start, y + 60, 1256);
     }
+    const baseline = y + (e ? 28 : 33);
     ctx.fillStyle = '#17291f';
     ctx.font = 'bold 24px system-ui';
-    ctx.fillText(item.title, start, y + 28, 1110 - start);
+    ctx.fillText(item.title, start, baseline, 1110 - start);
     ctx.font = '22px system-ui';
     ctx.textAlign = 'right';
     ctx.fillStyle = '#34473c';
-    ctx.fillText(item.amount + ' · ' + item.share, 1450, y + 28, 325);
-    const barTop = y + (e ? 77 : 40);
+    ctx.fillText(item.amount + ' · ' + item.share, 1450, baseline, 325);
+    const barTop = y + (e ? 77 : 48);
     ctx.fillStyle = '#e8efe9';
     ctx.fillRect(start, barTop, 1450 - start, 8);
     ctx.fillStyle = barFill;

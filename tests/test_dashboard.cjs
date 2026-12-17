@@ -80,29 +80,55 @@ check('Due giorni', () => {
   assert.equal(quantile([10, 90], 0.25), 30);
   assert.equal(quantile([], 0), null);
 });
-check('Quote per posizione', () => {
-  const { periods, tops } = topPeriods(analyse(0, 367), 0, 2, 'year');
-  const traces = shareTraces(
-    periods,
-    tops,
-    2,
-    0,
-    periods.map((p) => p.label),
-  );
-  near(traces[0].y[0], 0.9);
-  near(traces[1].y[0], 0.1);
-  near(traces.at(-1).y[0], 0);
-  for (const i of [0, 1])
-    near(
-      traces.reduce((sum, t) => sum + t.y[i], 0),
-      1,
-    );
+check('Anno delle scoperte e riascolti hanno gli stessi estremi', () => {
+  const b = analyse(0, lastIndex);
+  const recent = discoveryWindow(b, '');
+  assert.equal(recent.year, 2025);
+  assert.equal(recent.previous, 2024);
+  assert.equal(recent.next, undefined);
+  assert.equal(recent.share, 1);
+  const mid = discoveryWindow(b, '2024');
+  assert.equal(mid.previous, 2023);
+  assert.equal(mid.next, 2025);
+  assert.equal(mid.plays, 5);
+  assert.equal(mid.repeat, 3);
+  near(mid.share, 3/5);
+  const all = discoveryWindow(b, 'all');
+  near(all.share, 5/9);
+  assert.equal(all.previous, 2025);
+  assert.equal(all.next, 2023);
+  const partialYear = discoveryWindow(analyse(365, 366), '');
+  assert.equal(partialYear.lo, 365);
+  assert.equal(partialYear.hi, 366);
+  near(partialYear.share, 3/4);
+});
+check('Copertina di From Zero solo per il brano dei Linkin Park', () => {
+  const old = [DATA.tracks, DATA.albums, DATA.covers];
+  DATA.tracks = [['a', 'The Emptiness Machine', 'Linkin Park'], ['b', 'Altro', 'Linkin Park'],
+                 ['c', 'The Emptiness Machine', 'Altro']];
+  DATA.albums = [['Singolo', 'Linkin Park'], ['From Zero', 'Altro'], ['From Zero', 'Linkin Park']];
+  DATA.covers = {0:'single', 1:'other', 2:'album'};
+  DATA.trackCoverAlbums = {0:2};
+  assert.equal(trackCover(0, 0), 2);
+  assert.ok(albumImage(trackCover(0, 0), 0).includes('base64,album'));
+  DATA.trackCovers = {0:'personal'};
+  assert.ok(albumImage(trackCover(0, 0), 0).includes('base64,personal'));
+  assert.ok(albumImage(0).includes('base64,single'));
+  delete DATA.trackCovers;
+  assert.equal(trackCover(1, 0), 0);
+  assert.equal(trackCover(2, 0), 0);
+  delete DATA.covers[2];
+  assert.equal(trackCover(0, 0), 0);
+  delete DATA.trackCoverAlbums;
+  [DATA.tracks, DATA.albums, DATA.covers] = old;
 });
 check('Periodo senza riproduzioni', () => {
   const b = analyse(1, 2);
   assert.equal(diversity(b.maps, b.total, b.repeat, 1, 2).repeatShare, null);
-  const { periods, tops } = topPeriods(b, 0, 2, 'year');
-  assert.ok(shareTraces(periods, tops, 2, 0, ['2023']).every((t) => t.y[0] === null));
+  const blank = discoveryWindow(b, '');
+  assert.equal(blank.share, null);
+  assert.ok(topTenShares(blank, 2).every(q => q === null));
+  assert.ok(repeatSummary(blank).includes('Nessuna riproduzione'));
 });
 check('Jaccard', () => {
   const x = new Set([1, 2]),
@@ -238,7 +264,8 @@ check('Posizioni e parità', () => {
       .join(),
     '0,1',
   );
-  const t = topPeriods(analyse(0, 367), 0, 1, 'year');
+  const periods = entityPeriods(analyse(0, 367), 0, 'year');
+  const t = {tops: periods.map(p=>ranking(p.map,0,1,10))};
   assert.equal(t.tops[0][0][0], 0);
   assert.equal(t.tops[1][1][0], 2);
 });
@@ -330,11 +357,28 @@ check('Classifiche con miniature e Panoramica', () => {
     assert.ok(!html.includes('undefined'));
     assert.equal(items[0].width, 1);
     assert.equal(items[0].artistId, DATA.artists.indexOf(items[0].artist));
-    assert.equal(html.includes('data:image/webp;base64,QUJD'), e !== 0);
-    assert.equal(html.includes('album-art'), e !== 0);
+    assert.ok(html.includes('data:image/webp;base64,QUJD'));
+    assert.ok(html.includes('album-art'));
+    assert.equal(html.includes('artist-art'), e === 0);
     assert.ok(html.includes('data-profile='));
   }
   delete DATA.covers;
+});
+check('Foto artista, copertina nel periodo e recupero dallo storico', () => {
+  const saved = artistRows[0];
+  artistRows[0] = [[0,0,500,0,0,0],[0,1,1000,0,0,0],[1,0,80000,0,0,1],
+                   [2,0,5000,0,0,2],[2,1,5000,0,0,2],[2,2,5000,0,0,2]];
+  DATA.covers = {0:'first', 1:'second'};
+  assert.equal(rankingArtistImage(0,0,2),'first');
+  assert.equal(rankingArtistImage(0,1,2),'second');
+  assert.equal(rankingArtistImage(0,2,2),'first');
+  DATA.artistPhotos = {0:'portrait'};
+  assert.equal(rankingArtistImage(0,1,2),'portrait');
+  delete DATA.covers;
+  assert.equal(rankingArtistImage(0,0,1),'portrait');
+  assert.equal(rankingArtistImage(1,0,1),undefined);
+  delete DATA.artistPhotos;
+  artistRows[0] = saved;
 });
 check('Intervalli parziali e totali del dettaglio', () => {
   const parent = analyse(360, 370);
@@ -374,6 +418,36 @@ check('Scoperte nel periodo e ascolti successivi', () => {
         const info = discoverySeries(result, entity);
         for (const [id, n] of result.sorted)
           assert.equal(info.series.get(id).values.reduce((a,b) => a+b, 0), n);
+      }
+    }
+  }
+});
+check('Indicatore delle scoperte e soglia stretta', () => {
+  assert.equal(eventAmount(30000, 1), 0);
+  assert.equal(eventAmount(30001, 1), 1);
+  assert.equal(discoveryList(0, 0, 1, 'period', 1).sorted.length, 1);
+  assert.equal(discoveryList(0, 0, 1, 'period', 2).sorted[1][1], 10000);
+  assert.equal(discoveryList(365, 367, 1, 'history', 2).sorted[0][1], 210000);
+  for (const entity of [0, 1, 2]) for (const metric of [0, 1, 2]) {
+    for (const [lo, hi] of [[0, 0], [365, 367], [0, 367], [0, 732]]) {
+      for (const scope of ['period', 'history']) {
+        const {sorted, ...list} = discoveryList(lo, hi, entity, scope, metric);
+        const info = discoverySeries({...list, sorted}, entity);
+        const first = new Map(), expected = new Map();
+        for (const row of DATA.events) {
+          const id = row[[4,3,5][entity]];
+          if (!first.has(id)) first.set(id, row[0]);
+          if (first.get(id) < lo || first.get(id) > hi || (scope === 'period' && row[0] > hi)) continue;
+          const amount = [1, Number(row[2] > 30000), row[2]][metric];
+          if (amount) expected.set(id, (expected.get(id) || 0) + amount);
+        }
+        assert.equal(sorted.length, expected.size);
+        sorted.forEach(([id, n], i) => {
+          assert.equal(expected.get(id), n);
+          assert.equal(list.first[id], first.get(id));
+          assert.ok(!i || n <= sorted[i-1][1]);
+          assert.equal(info.series.get(id).values.reduce((a,b) => a+b, 0), n);
+        });
       }
     }
   }

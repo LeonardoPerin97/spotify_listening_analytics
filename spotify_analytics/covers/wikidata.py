@@ -11,8 +11,8 @@ from threading import Lock
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
-from . import config as cfg
-from .cache import Entry, Record, key, norm, read_map, write_map
+from . import config as cfg, paths
+from .cache import Entry, Record, norm, read_map, write_map
 
 if TYPE_CHECKING:
     from .downloader import Service
@@ -64,7 +64,8 @@ class WikidataCatalog:
 
     def __init__(self, folder: Path, queue: list[Entry], service: Service) -> None:
         """Carica da folder i cataloghi della coda. service sarà usato soltanto per i nomi mancanti."""
-        self.folder = folder
+        self.catalogs = paths.CatalogNames(folder, "wikidata")
+        primary = paths.CatalogNames(folder, "discographies")
         self.service = service
         self.lock = Lock()
         self.pending: dict[str, str] = {}
@@ -75,7 +76,7 @@ class WikidataCatalog:
         now = time.time()
         for _, name, title in queue:
             if name not in self.primary:
-                path = folder / "discographies" / (key(name, "") + ".json")
+                path = primary.path(name)
                 self.primary[name] = self.load(path, name, now) or {}
             if norm(title) in self.primary[name]:
                 continue
@@ -90,7 +91,7 @@ class WikidataCatalog:
 
     def path(self, name_key: str) -> Path:
         """Restituisce il percorso del catalogo per il nome normalizzato name_key."""
-        return self.folder / "wikidata" / (key(name_key, "") + ".json")
+        return self.catalogs.path(name_key)
 
     @staticmethod
     def load(path: Path, artist: str, now: float) -> dict[str, str] | None:

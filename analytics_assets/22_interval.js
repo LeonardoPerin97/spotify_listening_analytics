@@ -1,15 +1,4 @@
 // Un solo intervallo selezionato. Il filtro globale e la sua cache non cambiano.
-function labelPeak(trace) {
-  const peak = Math.max(...trace.y);
-  if (!peak) return;
-  const i = trace.y.indexOf(peak);
-  trace.text = trace.y.map((v,j) => i === j ? (v < 1 ? f2(v) : fmt(v)) : '');
-  trace.textposition = 'outside';
-  trace.textfont = { color:'#075d2e', size:13 };
-  trace.cliponaxis = false;
-  trace.textangle = 0;
-  trace.constraintext = 'none';
-}
 function intervalData(group, grain, metric) {
   const {lo, hi} = group, a = analyse(lo, hi, true);
   const step = {year:'month',quarter:'month',month:'day',week:'day',day:'hour'}[grain];
@@ -24,7 +13,6 @@ function intervalData(group, grain, metric) {
   }
   const trace = bar(labels,vectors.map(v=>value(v,metric)),metrics[metric]);
   trace.hovertemplate = '%{x}<br>%{y:'+metricHoverFormat(metric)+'} '+unitFor(metric)+'<extra></extra>';
-  labelPeak(trace);
   return {a,trace,step,vectors};
 }
 function drawTimeline(groups, grain, m, avg, unit) {

@@ -132,7 +132,6 @@ function renderDiversity(a) {
     true,
     'La percentuale indica quanti elementi sono in comune sul totale degli elementi distinti dei due anni.',
   );
-  const quota = topShareCard(a);
   const variety = sessionVarietyCard(a);
   const e = state.discoveryEntity,
     g = state.discoveryGrain,
@@ -219,8 +218,7 @@ function renderDiversity(a) {
       ' dei brani compare una sola volta. La tabella conserva le frequenze esatte.',
   );
   mount(
-    diversitySummary(a,total,all) +
-      fold('quotaDetail','Quota Top 10 nel tempo',quota.html) +
+    diversitySummary(total,all) +
       card(
         'Varietà e scoperte',
         ctrls +
@@ -248,24 +246,12 @@ function renderDiversity(a) {
           (e === 1 ? 'Un artista è nuovo se compare per la prima volta nello stesso intervallo. ' : '') +
           (a.lo === 0 ? 'Il primo intervallo non ha uno storico precedente. ' : ''),
       ) +
-
-      card(
-        'Riascolti per anno',
-        plotBox('repeat') +
-          dataTable(
-            'riascolti',
-            ['Anno', 'Riproduzioni', 'Riascolti', 'Quota'],
-            annual.map((r) => [r.y, r.v.total[0], r.repeat, pct(r.repeatShare)]),
-            'Quota di riascolti',
-          ),
-        true,
-      ) +
       variety.html +
       details +
       similarity + yearly,
   );
   drawDiscoveries(a);
-  quota.draw();
+  bind('diversityMetric', 'diversityMetric', Number);
   variety.draw();
   bind('jaccardEntity', 'jaccardEntity', Number);
   if (years.length > 1) {
@@ -326,22 +312,6 @@ function renderDiversity(a) {
     yaxis: share ? { range: [0, 1], tickformat: '.0%' } : { title: entities[e] + ' distinti' },
   });
   renderPlot(
-    'repeat',
-    [
-      {
-        ...line(
-          years,
-          annual.map((i) => i.repeatShare),
-          'Riascolti',
-          colors[0],
-        ),
-        mode: 'lines+markers',
-        hovertemplate: '%{x} · %{y:.1%}<extra></extra>',
-      },
-    ],
-    { height: 245, yaxis: { range: [0, 1.02], tickformat: '.0%' } },
-  );
-  renderPlot(
     'trackPlayDistribution',
     [
       {
@@ -362,145 +332,4 @@ function renderDiversity(a) {
       yaxis: { title: 'Brani' },
     },
   );
-}
-function topPeriods(a, e, m, grain) {
-  const periods = entityPeriods(a, e, grain),
-    tops = periods.map((p) => ranking(p.map, e, m, 10));
-  return { periods, tops };
-}
-function shareTraces(periods, tops, m, e, x) {
-  const shares = Array.from({ length: 10 }, (_, i) => ({
-    ...bar(
-      x,
-      tops.map((top, j) => (top[i] ? top[i][1][m] / periods[j].total[m] : null)),
-      'Nº ' + (i + 1),
-      'hsl(146,50%,' + (25 + i * 5.7) + '%)',
-    ),
-    customdata: tops.map((t) => (t[i] ? esc(getLabel(e, t[i][0])) : '')),
-    hovertemplate: '%{x} · %{fullData.name}<br>%{customdata} · %{y:.1%}<extra></extra>',
-  }));
-  shares.push({
-    ...bar(
-      x,
-      periods.map((p, i) =>
-        p.total[m] ? (p.total[m] - tops[i].reduce((s, [id, v]) => s + v[m], 0)) / p.total[m] : null,
-      ),
-      'Fuori Top 10',
-      '#cad3cd',
-    ),
-    hovertemplate: '%{x} · fuori Top 10 · %{y:.1%}<extra></extra>',
-  });
-  return shares;
-}
-function topShareCard(a) {
-  const { shareEntity: e, diversityMetric: m, shareGrain: g } = state;
-  const { periods, tops } = topPeriods(a, e, m, g),
-    x = periods.map((p) => periodText(p.label));
-  const unit = metrics[m],
-    suffix = g === 'month' ? 'mese' : 'anno';
-  const sumTop = (top) => top.reduce((sum, [, v]) => sum + v[m], 0);
-  const share = a.total[m] ? sumTop(ranking(a.maps[e], e, m, 10)) / a.total[m] : null;
-  const ratios = periods.map((p, i) => (p.total[m] ? sumTop(tops[i]) / p.total[m] : null));
-  const rows = [],
-    artists = [];
-  tops.forEach((top, i) =>
-    top.forEach(([id, v], j) => {
-      artists.push(id);
-      rows.push([
-        periods[i].label,
-        coverage(periods[i], g),
-        j + 1,
-        getLabel(e, id),
-        labelValue(value(v, m), m),
-        pct(v[m] / periods[i].total[m]),
-        ...displayVec(v).filter((_, k) => k !== m),
-        ...(e === 1 ? [trackCodes(id)] : []),
-      ]);
-    }),
-  );
-  const detail = table(
-    'top10_per_periodo',
-    [
-      'Periodo',
-      'Copertura',
-      'Posizione',
-      'Nome',
-      unit,
-      'Quota',
-      ...metrics.filter((_, i) => i !== m),
-      ...(e === 1 ? ['URI del brano · intero storico'] : []),
-    ],
-    rows,
-    {
-      summary: 'Top 10 per ciascun ' + suffix,
-      title: unit,
-      artists: e === 0 ? artists : null,
-      artistCol: 3,
-      left: [0, 1, 3],
-      wrap: [3],
-    },
-  );
-
-  const filter = controls(
-    choose('shareEntity', 'Top 10', entityOptions, e) +
-  
-      choose('shareGrain', 'Raggruppa per', periodOptions, g),
-  );
-  const traces = shareTraces(periods, tops, m, e, x);
-  const chart = card(
-    'Percentuale sul totale · ' + unit.toLowerCase(),
-    plotBox('topShare') +
-      dataTable(
-        'quote_top',
-        ['Periodo', ...traces.map((t) => t.name)],
-        periods.map((p, i) => [p.label, ...traces.map((t) => pct(t.y[i]))]),
-        unit,
-      ) +
-      detail,
-    true,
-    'Dal verde scuro del primo posto al verde chiaro del decimo. Il grigio indica la quota fuori dalla Top 10.',
-  );
-  const html = card(
-    'Quota Top 10 · '+metrics[m].toLowerCase(),
-    filter +
-      (share == null
-        ? empty('Nessuna riproduzione per questo indicatore.')
-        : `<p class="top-summary"><strong>${pct(share)}</strong> ${m === 2 ? 'dei minuti ascoltati' : m === 1 ? 'delle riproduzioni oltre 30 s' : 'delle riproduzioni'} nel periodo</p>` +
-          plotBox('topRatio') +
-          dataTable(
-            'quota_top10',
-            ['Periodo', 'Copertura', 'Quota Top 10'],
-            periods.map((p, i) => [p.label, coverage(p, g), pct(ratios[i])]),
-            entities[e] + ' · ' + unit,
-          ) +
-          fold('shares', 'Dettaglio per posizione', chart)),
-    true,
-  );
-  return {
-    html,
-    draw() {
-      bind('shareEntity', 'shareEntity', Number);
-      bind('diversityMetric', 'diversityMetric', Number);
-      bind('shareGrain', 'shareGrain');
-      if (share == null) return;
-      renderPlot(
-        'topRatio',
-        [
-          {
-            ...line(x, ratios, 'Top 10', colors[0]),
-            mode: 'lines+markers',
-            hovertemplate: '%{x} · %{y:.1%}<extra></extra>',
-          },
-        ],
-        { height: 250, yaxis: { range: [0, 1.02], tickformat: '.0%' } },
-      );
-      renderPlot('topShare', traces, {
-        height: 365,
-        barmode: 'stack',
-        showlegend: false,
-        barcornerradius: 0,
-        yaxis: { range: [0, 1], tickformat: '.0%' },
-      });
-    },
-  };
 }

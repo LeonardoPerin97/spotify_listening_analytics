@@ -40,10 +40,12 @@ def verify(page, demo):
     assert page.locator('.overview-summary .entity-icon').count()==3
     assert page.locator('.artist-link svg').count()==0
     assert page.locator('.leaders .artist-link').count() > 0
+    assert page.locator('.short-ranking .artist-art').count()==5
     assert 'undefined' not in page.inner_text('#panel')
     assert e("[...document.querySelectorAll('.entity-kpi b')].every((el,i)=>el.textContent===fmt(analyse(0,lastIndex).maps[i].size))")
     count = e('DATA.events.filter(r=>r[2]>30000).length')
     assert e('analyse(0,lastIndex).total[1]') == count
+    assert e('glance.data[0].text==null')
     assert e('''() => {
         const a = analyse(0, lastIndex);
         const codes = DATA.tracks.flatMap((t, i) => DATA.trackUris[i] || [t[0]]);
@@ -228,6 +230,7 @@ def verify(page, demo):
     page.wait_for_selector('#giorni_ore tbody tr')
     assert page.locator('#giorni_ore tbody tr').count() == 24
     assert page.locator('.part-row').count()==4
+    assert e("hours.data[0].text==null")
     assert e("hours.data[0].marker.color===barFill")
     assert e("datasets.get('giorni_settimana').rows.length===7 && !$('weekday') && !datasets.has('streak')")
     assert not page.locator('#sessionDetails, #data-sessioni, #statistiche_sessioni').count()
@@ -263,31 +266,103 @@ def verify(page, demo):
         assert e("$('jaccard').data[0].z.every((r,i)=>r[i]===1 || r[i]===null) && $('jaccard').data[0].z[0][0]===1")
     check_legend(page, 'discovery')
     check_controls()
+    def verify_repeats():
+        assert e("""() => {
+            const year = $('findsYear')?.value || String(calendar[state.lo].year);
+            const first = new Set(), wanted = [];
+            let repeat = 0;
+            const m = Number($('diversityMetric').value), sums = [new Map(),new Map(),new Map()];
+            let total = 0;
+            for (const [d,,ms,t,a,b] of DATA.events) {
+                if (d>=state.lo && d<=state.hi && (year==='all' || calendar[d].year===+year)) {
+                    const v = [1,Number(ms>30000),ms][m];
+                    total += v;
+                    [a,t,b].forEach((id,i)=>sums[i].set(id,(sums[i].get(id)||0)+v));
+                    wanted.push(t);
+                    if (first.has(t)) repeat++;
+                }
+                first.add(t);
+            }
+            const values=[...document.querySelectorAll('.repeat-numbers b')].map(n=>n.innerText);
+            const label=year==='all'?calendar[state.lo].year+'–'+calendar[state.hi].year:year;
+            const shares = [...document.querySelectorAll('#topTenShares .quota-line span:last-child')];
+            return $('topTenTitle').innerText === 'Quota Top 10 · '+label
+                && shares.length===3 && sums.every((map,i)=>{
+                    const n = [...map.values()].sort((a,b)=>b-a).slice(0,10).reduce((a,b)=>a+b,0);
+                    return shares[i].innerText===pct(total?n/total:null);
+                })
+                && $('repeatSummary').querySelector('h3').innerText.includes(label)
+                && values[0]===fmt(repeat) && values[1]===fmt(wanted.length-repeat)
+                && document.querySelector('.repeat-circle').innerText===pct(repeat/wanted.length);
+        }""")
+    assert not page.locator('#quotaDetail,#repeat,#topShare,#topRatio,.find-bars b').count()
     assert e("Number($('findsYear').value)===calendar[lastIndex].year")
+    verify_repeats()
+    assert page.is_disabled('#findsNext')
+    c('#findsPrev')
+    assert e("Number($('findsYear').value)===calendar[lastIndex].year-1")
+    verify_repeats()
+    for metric in ['0','1','2']:
+        select('#diversityMetric',metric)
+        verify_repeats()
+    c('#findsNext')
+    verify_repeats()
     select('#findsYear','all')
+    verify_repeats()
     assert e("state.findsEntity===2 && datasets.get('scoperte').rows.length===DATA.albums.length")
     c('#findsEntity-0')
     assert e("datasets.get('scoperte').rows.length===DATA.artists.length")
-    c('#findsNext')
-    assert e("state.findsPage===1")
-    c('#findsEntity-1')
-    assert e("state.findsPage===0 && datasets.get('scoperte').rows.length===DATA.tracks.length")
-    select('#findsScope','history')
-    assert e("state.findsScope==='history' && state.findsEntity===1")
-    c('#quotaDetail > summary')
-    select('#shareEntity','1')
-    select('#diversityMetric','1')
-    c('#shares > summary')
-    page.wait_for_selector('#topShare.js-plotly-plot')
-    select('#shareGrain','month')
-    assert e("topShare.data.length===11 && topRatio.data[0].y.every((r,i)=>r==null || Math.abs(1-r-topShare.data[10].y[i])<1e-8)")
+    assert page.locator('.find-item:visible').count()==2
+    assert page.input_value('#findsMetric')=='0'
+    first_two=page.locator('.find-item:visible').all_inner_texts()
+    c('#findsToggle')
+    assert page.locator('.find-item:visible').count()==5
+    assert page.locator('.find-item:visible').all_inner_texts()[:2]==first_two
+    for metric,unit in [('1','> 30 s'),('2','min')]:
+        select('#findsMetric',metric)
+        assert page.locator('.find-item:visible').count()==5
+        assert unit in page.locator('.find-meta .heading-row .small').first.inner_text()
+        assert unit in page.locator('.find-bars span').first.get_attribute('title')
+        assert page.input_value('#diversityMetric')=='2'
+        verify_repeats()
+        assert e("""() => {
+            const m=state.findsMetric, sums=new Map();
+            for(const [,,ms,,id] of DATA.events) {
+                const v=m===1?Number(ms>30000):ms;
+                if(v) sums.set(id,(sums.get(id)||0)+v);
+            }
+            const {rows,headers}=datasets.get('scoperte');
+            const sorted=[...sums.values()].sort((a,b)=>b-a);
+            return headers[3].startsWith(metrics[m]) && sorted.length===rows.length &&
+                rows.every((r,i)=>r[3]===(m===1?sorted[i]:f2(sorted[i]/60000)));
+        }""")
     with page.expect_download() as download:
-        c('[data-download=top10_per_periodo]')
+        c('[data-download=scoperte]')
+    data_csv=list(csv.reader(io.StringIO(download.value.path().read_text(encoding='utf-8-sig')),delimiter=';'))
+    assert data_csv[0][-1].startswith('Minuti ascoltati')
+    assert data_csv[1][-1]==e("datasets.get('scoperte').rows[0][3]")
+    c('#findsToggle')
+    assert page.locator('.find-item:visible').count()==2
+    c('#findsNext')
+    assert page.is_disabled('#findsPrev')
+    assert e("Number($('findsYear').value)===calendar[0].year")
+    verify_repeats()
+    c('#findsEntity-1')
+    select('#findsScope','history')
+    verify_repeats()
+    assert e("state.findsScope==='history' && state.findsEntity===1 && state.findsMetric===2")
+    select('#findsMetric','0')
+    select('#findsYear','all')
+    assert e("datasets.get('scoperte').rows.length===DATA.tracks.length")
+    select('#diversityMetric','1')
+    assert e("state.diversityMetric===1 && document.querySelectorAll('.quota-line').length===3")
+    with page.expect_download() as download:
+        c('[data-download=scoperte]')
     rows=list(csv.reader(io.StringIO(download.value.path().read_text(encoding='utf-8-sig')),delimiter=';'))
-    assert len(rows)==1+e("datasets.get('top10_per_periodo').rows.length")
+    assert len(rows)==1+e("DATA.tracks.length")
     assert rows[1][:3]==e("[DATA.first, DATA.last, DATA.zone]")
     if demo:
-        assert len(rows)==325 and 'È; "eco"' in rows[1][7]
+        assert any('È; "eco"' in r[5] for r in rows[1:])
     c('#tab-4')
     check_controls()
     assert page.locator('#rankingForm button[type=submit],#applyRankingSize').count()==0
@@ -296,6 +371,17 @@ def verify(page, demo):
         assert e('!rankingSize.validity.valid')
     page.fill('#rankingSize','25')
     assert page.locator('#rankingChart li').count()==25
+    c('#rankingEntity-0')
+    assert page.locator('#rankingChart .artist-art').count()==25
+    assert e('''[...document.querySelectorAll('#rankingChart li')].every(li=>{
+        const id=Number(li.querySelector('[data-profile]').dataset.profile);
+        const src=rankingArtistImage(id,state.lo,state.hi);
+        const img=li.querySelector('img');
+        return src ? img?.src==='data:image/webp;base64,'+src : !img;
+    })''')
+    with page.expect_download() as download:
+        c('#rankingPng')
+    assert download.value.path().read_bytes().startswith(b'\x89PNG')
     c('#rankingEntity-1')
     assert e('state.rankingEntity===1')
     for entity in ('1','2'):
@@ -418,6 +504,11 @@ def verify(page, demo):
     select('#preset','year')
     select('#year',year)
     assert page.locator('#profilo tbody tr').count()==11
+    assert not page.locator('#profilo + .note').count()
+    for label in ('Tempo di ascolto', 'Riproduzioni'):
+        row=page.locator('#profilo tbody tr').filter(has=page.get_by_text(label,exact=True))
+        assert row.locator('td').count()==2 and not row.locator('.green-bar').count()
+    assert page.locator('#profilo .green-bar').count()>0
     assert first_date==page.inner_text('.profile-head .kpi:nth-child(5) b')
     assert page.locator('.record-songs .album-sub').count() > 0
     assert page.locator('.by-year, .year-strip, .year-col').count() == 0

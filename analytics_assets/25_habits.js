@@ -89,7 +89,6 @@ function renderHabits(a) {
   drawHoursMap(heat,weekday,unit);
   const t=bar(labels.map(h=>h.slice(0,2)),hours,unit);
   t.hovertemplate='%{x}:00 · %{y:,.2f}<extra>'+unit+'</extra>';
-  labelPeak(t);
   renderPlot('hours',[t],{height:245,margin:{t:28,l:40,b:34},xaxis:{dtick:$('hours').clientWidth<420?4:2},yaxis:{rangemode:'tozero'}});
   renderArtistPatterns(a);
 }

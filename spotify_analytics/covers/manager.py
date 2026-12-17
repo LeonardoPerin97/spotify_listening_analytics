@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from pathlib import Path
 
-from . import cache, images
+from . import cache, images, maintenance, paths, personal
 from . import config as cfg
 from .batch import duration, process_queue
 from .cache import Album, Entry, Record, Records, known_id, norm
@@ -24,7 +24,6 @@ def schedule(
     records: Records,
     mode: str,
     limit: int | None,
-    local: images.LocalFiles | None = None,
     commons: bool = False,
     wikidata: bool = False,
 ) -> list[Entry]:
@@ -48,16 +47,14 @@ def schedule(
             tried = 0
         if mode == "retry" and status != "error":
             continue
-        has_local = local and local.get((norm(artist), norm(album)))
         mbid = known_id(record)
         new_source = (commons and mbid and not record.get("commons_checked")) or (wikidata and not mbid)
         if (
             status == "missing"
             and record.get("version") == cfg.SEARCH_VERSION
             and mode != "update"
-            and not has_local
             and not new_source
-            and (not tried or now - tried < cfg.MISSING_TTL)
+            and now - tried < cfg.MISSING_TTL
         ):
             skipped += 1
             continue
@@ -139,6 +136,11 @@ def count_albums(
         _, _, _, _, artist, album = values
         if isinstance(artist, str) and artist and isinstance(album, str) and album:
             counts[aliases.get(artist, artist), album] += 1
+    return filter_albums(counts, aliases, artist_filter)
+
+
+def filter_albums(counts, aliases, artist_filter):
+    """Restringe la coda dopo aver verificato gli eventuali omonimi nello storico."""
     if not artist_filter:
         return counts
     query = aliases.get(artist_filter, artist_filter)
@@ -194,23 +196,30 @@ def sync(
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
     folder = folder.resolve()
-    job_path = folder / "job.json"
+    aliases = aliases or {}
+    catalog = count_albums(events, aliases, None)
+    if mode != "status":
+        maintenance.prepare(folder)
+    job_path = folder / "cache" / "job.json"
     job = cache.read_map(job_path)
     if mode == "resume":
         if not isinstance(job.get("tokens"), list) or not isinstance(job.get("started"), (int, float)):
             raise ValueError("Nessun lotto salvato. Avvia prima --covers top 500 oppure --covers all.")
         artist_filter = job.get("artist")
         commons = bool(job.get("commons"))
-    aliases = aliases or {}
-    counts = count_albums(events, aliases, artist_filter)
+    counts = filter_albums(catalog, aliases, artist_filter)
     if not counts:
         print("Nessun album corrispondente. Controlla il nome dell’artista.")
         return
     records = cache.read_records(folder)
-    valid = {f.stem for f in (folder / "images").glob("*.webp") if images.cached(f)}
+    valid = {token for token, f in paths.available(folder, records).items() if images.cached(f)}
     entries = ordered_entries(counts, aliases, valid)
+    albums = [(title, artist) for artist, title in catalog]
+    tokens = {(title, artist): token for token, artist, title in entries}
+    local = {tokens[albums[i]] for i, _ in images.personal_images(folder / "local", albums, aliases)
+             if albums[i] in tokens}
     if mode == "status":
-        show_status(folder, entries, counts, records, valid, job if not artist_filter else {})
+        show_status(folder, entries, counts, records, valid | local, job if not artist_filter else {})
         return
     top = cfg.QUICK_TOP if mode == "quick" else int(mode[4:]) if mode.startswith("top:") else None
     selection = entries[:top]
@@ -219,17 +228,19 @@ def sync(
             old = records.get(token, {})
             if old.get("status") != "found":
                 records[token] = {
+                    **({"path": old["path"]} if "path" in old else {}),
                     "artist": artist,
                     "album": album,
                     "status": "found",
                     "mbid": known_id(old),
                     "version": cfg.SEARCH_VERSION,
                 }
-    local = images.local_files(folder)
+    # Le preferenze locali coprono gli album senza creare falsi esiti di download.
+    valid.update(local)
     if mode == "resume":
         queue = list(remaining(job, entries, valid, records))
     else:
-        queue = schedule(selection, valid, records, mode, limit, local, commons, wikidata)
+        queue = schedule(selection, valid, records, mode, limit, commons, wikidata)
         if queue:
             job = {
                 "mode": mode,
@@ -239,9 +250,11 @@ def sync(
                 "tokens": [row[0] for row in queue],
             }
             cache.write_map(job_path, job)
-    queue = images.import_local(folder, queue, local, records, valid)
     process_queue(folder, queue, records, valid, client, commons, standalone, wikidata)
-    cache.export_missing(folder, entries, counts, records, valid)
+    names = personal.ImageNames(albums, aliases)
+    suggested = {(artist, title): "local/" + names.relative(i) + ".webp"
+                 for i, (title, artist) in enumerate(albums)}
+    cache.export_missing(folder, entries, counts, records, valid, suggested)
     if top:
         present = sum(k in valid for k, _, _ in selection)
         print(f"Copertine Top {len(selection)}: {present}/{len(selection)}.")

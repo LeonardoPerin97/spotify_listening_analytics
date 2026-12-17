@@ -88,7 +88,7 @@ class TestAlbumCovers(unittest.TestCase):
         self.client.lookup.assert_not_called()
         albums = [('Uno', 'C'), ('Uno', 'A'), ('Uno', 'B')]
         self.assertEqual(set(covers.embedded(self.root, albums)), {1, 2})
-        next((self.root / 'images').glob('*.webp')).write_bytes(b'corrotto')
+        next((self.root / 'downloaded').glob('*/*.webp')).write_bytes(b'corrotto')
         self.sync()
         self.assertEqual(self.client.lookup.call_count, 1)
         self.assertEqual(set(covers.embedded(self.root, albums)), {1, 2})
@@ -170,27 +170,32 @@ class TestAlbumCovers(unittest.TestCase):
             self.assertGreater(client.caa.resume_at, time.time())
             self.assertEqual(client.mb.resume_at, 0)
 
-    def test_retry_legacy_miss(self):
+    def test_retry_expired_miss(self):
         token = cache.key('A', 'Uno')
-        (self.root / 'covers.json').write_text(json.dumps({token: {'status': 'missing'}}))
+        cache.checkpoint(self.root, {token: dict(status="missing", version=config.SEARCH_VERSION,
+                                               tried=time.time()-config.MISSING_TTL-10)})
         self.sync(artist_filter='A')
         self.client.lookup.assert_called_once_with('A', 'Uno')
 
     def test_quick_with_local_images(self):
         self.events = [event('A', f'{i:02}') for i in range(62)]
+        records = {}
         for i in range(50):
             token = cache.key('A', f'{i:02}')
-            cache.atomic(self.root / 'images' / (token + '.webp'), self.thumb)
-        index = self.root / 'covers.json'
-        index.write_text(json.dumps({token: {'status': 'error', 'reason': '503'}}))
+            path = f'downloaded/A/{i:02}.webp'
+            cache.atomic(self.root / path, self.thumb)
+            records[token] = dict(artist='A', album=f'{i:02}', status='found', path=path)
+        records[token].update(status='error', reason='503')
+        cache.checkpoint(self.root, records)
         with redirect_stdout(io.StringIO()) as out:
             covers.sync(self.root, self.events, 'quick', client=self.client)
         self.client.lookup.assert_not_called()
         self.assertIn('Top 50: 50/50', out.getvalue())
         self.assertIn('intero storico): 50/62', out.getvalue())
-        record = json.loads(index.read_text())[token]
+        record = json.loads((self.root / 'cache/covers.json').read_text())[token]
         self.assertEqual(record['status'], 'found')
         self.assertNotIn('reason', record)
+        self.assertEqual(record['path'], path)
 
     def test_musicbrainz_slowdown_and_recovery(self):
         client = downloader.Client()
@@ -220,7 +225,7 @@ class TestAlbumCovers(unittest.TestCase):
             covers.sync(self.root, self.events, 'quick')
             covers.sync(self.root, self.events, 'quick')
             self.assertEqual(send.call_count, 1)
-        data = json.loads((self.root / 'pauses.json').read_text())
+        data = json.loads((self.root / 'cache/pauses.json').read_text())
         self.assertGreater(data['MusicBrainz'], time.time() + 7180)
 
     def test_three_temporary_errors_then_recovers(self):
@@ -243,7 +248,7 @@ class TestAlbumCovers(unittest.TestCase):
             covers.sync(self.root, events, 'quick', client=client)
         self.assertEqual(len(calls), 11)
         self.assertEqual(len(set(calls[:8])), 8)
-        self.assertEqual(len(list((self.root / 'images').glob('*.webp'))), 8)
+        self.assertEqual(len(list((self.root / 'downloaded').glob('*/*.webp'))), 8)
         self.assertFalse(client.mb.paused)
 
     def test_persistent_failure_is_bounded(self):
@@ -265,7 +270,7 @@ class TestAlbumCovers(unittest.TestCase):
             covers.sync(self.root, self.events[:1], 'quick', client=client)
         self.assertEqual(sum(call.args[0].full_url.startswith(config.MB)
                              for call in send.call_args_list), 1)
-        self.assertEqual(len(list((self.root / 'images').glob('*.webp'))), 1)
+        self.assertEqual(len(list((self.root / 'downloaded').glob('*/*.webp'))), 1)
 
     def test_quick_skips_recent_misses_update_forces_search(self):
         self.client.lookup.return_value = None, None

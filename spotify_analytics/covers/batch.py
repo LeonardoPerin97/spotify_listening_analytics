@@ -8,7 +8,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from threading import Lock
 
-from . import cache
+from . import cache, paths
 from . import config as cfg
 from .cache import Entry, Record, Records, known_id
 from .downloader import Client, Lookup, Paused, Result, Service, explain_error, fetch
@@ -42,6 +42,7 @@ class Batch:
         """
         self.folder = folder
         self.records = records
+        self.layout = paths.Downloads(folder, records)
         self.valid = valid
         self.client = client
         self.commons = commons
@@ -78,7 +79,7 @@ class Batch:
     def persist_pauses(self) -> None:
         """Serializza le scadenze di tutti i servizi, anche quelli inattivi. Propaga OSError."""
         with self.pause_lock:
-            path = self.folder / "pauses.json"
+            path = self.folder / "cache" / "pauses.json"
             delays = {s.name: s.resume_at for s in self.services if s.resume_at > time.time()}
             if delays or path.exists():
                 cache.write_map(path, delays)
@@ -104,6 +105,9 @@ class Batch:
             tried=time.time(),
             **result.metadata,
         )
+        previous_path = self.records.get(token, {}).get("path")
+        if previous_path:
+            record["path"] = previous_path
         if result.error is not None:
             if isinstance(result.error, Paused) and not result.mbid:
                 return
@@ -112,7 +116,9 @@ class Batch:
             if transient and self.network and attempt < cfg.MAX_PASSES:
                 self.retry.append(row)
         elif result.image:
-            cache.atomic(self.folder / "images" / (token + ".webp"), result.image)
+            dest = self.layout.choose(token, artist, album)
+            cache.atomic(dest, result.image)
+            record["path"] = dest.relative_to(self.folder).as_posix()
             self.valid.add(token)
             record["status"] = "found"
             record.setdefault("source", "Cover Art Archive")

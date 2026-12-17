@@ -16,6 +16,7 @@ Non esporta IP, piattaforma o paese. I dati musicali restano comunque personali.
 """
 import argparse
 from . import artist_identity, covers as artwork
+from .covers.images import artist_photos, track_artwork
 from . import track_identity as identity
 import csv
 import json
@@ -172,13 +173,24 @@ def build_report(data, output):
 
     data = data.copy()
     aliases = data.pop('artistAliases', {})
-    covers = artwork.embedded(ROOT / 'data/covers', data['albums'], aliases)
+    folder = ROOT / 'data/covers'
+    covers = artwork.embedded(folder, data['albums'], aliases)
+    direct, choices = track_artwork(folder, data, aliases, covers)
+    photos = artist_photos(folder, data.get('artists', []), aliases)
+    if photos:
+        data['artistPhotos'] = photos
+        print(f"Foto degli artisti incorporate: {len(photos)}")
+    if direct:
+        data['trackCovers'] = direct
+        print(f"Copertine personali dei brani: {len(direct)}")
+    if choices:
+        data['trackCoverAlbums'] = choices
+        print(f"Brani con copertina di un album scelto: {len(choices)}")
     if covers:
         data = dict(data, covers=covers)
         print(f"Copertine incorporate: {len(covers)}")
     assets = ROOT / 'analytics_assets'
     template = (assets / 'dashboard.html').read_text(encoding='utf-8')
-    # Ignora il vecchio dashboard.js se si aggiorna una cartella esistente.
     scripts = sorted(assets.glob('[0-9][0-9]_*.js'))
     if not scripts or scripts[0].name != '00_data.js' or scripts[-1].name != '90_navigation.js':
         raise ValueError('Moduli della dashboard mancanti o in ordine errato.')

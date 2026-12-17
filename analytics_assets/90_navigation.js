@@ -171,7 +171,7 @@ function render(restoring = false) {
     appliedKey = key;
     state.detailIndex = null;
     state.findsYear = '';
-    state.findsPage = 0;
+    state.findsExpanded = false;
     if ($('preset').value === 'custom') syncMonth();
   }
   datasets.clear();
@@ -306,7 +306,6 @@ $('panel').addEventListener('click', (ev) => {
     focus = '#' + btn.id;
   } else if (d.entityField) {
     state[d.entityField] = Number(btn.value);
-    if (d.entityField === 'findsEntity') state.findsPage = 0;
     focus = '#' + btn.id;
   } else return;
   render();

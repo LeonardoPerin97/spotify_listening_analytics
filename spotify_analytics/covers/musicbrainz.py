@@ -11,8 +11,8 @@ from threading import Lock
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
-from . import config as cfg
-from .cache import Entry, Record, key, norm, read_map, write_map
+from . import config as cfg, paths
+from .cache import Entry, Record, norm, read_map, write_map
 
 if TYPE_CHECKING:
     from .downloader import Client
@@ -66,8 +66,9 @@ class Discographies:
 
     def __init__(self, folder: Path, queue: list[Entry]) -> None:
         """Prepara in folder un indice per i soli artisti della coda da identificare."""
-        self.folder = folder / "discographies"
         self.counts = Counter(a for _, a, _ in queue)
+        catalogs = paths.CatalogNames(folder, "discographies")
+        self.paths = {artist: catalogs.path(artist) for artist in self.counts}
         self.locks = {a: Lock() for a in self.counts}
         self.cache: dict[str, Record] = {}
         self.hits = 0
@@ -81,7 +82,7 @@ class Discographies:
         # Due album dello stesso artista possono arrivare contemporaneamente.
         # Il blocco si rilascia prima della ricerca dell'immagine.
         with self.locks[artist]:
-            path = self.folder / (key(artist, "") + ".json")
+            path = self.paths[artist]
             if artist not in self.cache:
                 data = read_map(path)
                 if (

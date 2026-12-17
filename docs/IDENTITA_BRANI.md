@@ -19,12 +19,12 @@ Per ogni titolo la dashboard prepara una copia da usare solo per il confronto. I
 
 Una corrispondenza tra titoli avvia gli altri controlli. Con artisti accreditati differenti, per esempio, le edizioni restano separate.
 
-**Grafia visibile.** Per ciascun gruppo si mostra il titolo originale dell’URI con più riproduzioni positive nell’intero storico. A parità prevalgono il tempo totale ascoltato, l’ultima riproduzione e infine l’ordine delle righe. Il nome rimane stabile quando si cambia periodo. La copertina segue invece l’URI prevalente nel periodo selezionato.
+**Grafia visibile.** Per ciascun gruppo si mostra il titolo originale dell’URI con più riproduzioni positive nell’intero storico. A parità prevalgono il tempo totale ascoltato, l’ultima riproduzione e infine l’ordine delle righe. Il nome rimane stabile quando si cambia periodo. La copertina segue di norma l’URI prevalente nel periodo selezionato. Le [preferenze personali](COPERTINE.md#immagini-personali) valgono per tutto il gruppo di URI. Per esempio, la riga dei Linkin Park in `track_albums.csv` associa *The Emptiness Machine* a *From Zero* quando la copertina è disponibile. Cambia solo la miniatura. Gli ascolti restano attribuiti all’album originale di ciascun evento.
 
 ## Come controllare un brano
 
 1. Esegui `python run_pipeline.py` dalla cartella del progetto. Leggi nel terminale quanti URI hanno crediti disponibili tra quelli da confrontare.
-2. Nella scheda dell’artista apri **Brani più ascoltati → Mostra dati**. L’ultima colonna elenca i codici Spotify del brano sull’intero storico, separati da `|`. Anche Classifiche e la tabella della Top 10 in Diversità riportano i codici quando scegli i brani.
+2. Nella scheda dell’artista apri **Brani più ascoltati → Mostra dati**. L’ultima colonna elenca i codici Spotify del brano sull’intero storico, separati da `|`. Anche Classifiche riporta i codici quando scegli i brani.
 3. Per capire una singola decisione, apri `reports/identita_brani.csv` in Excel. Usa il separatore punto e virgola, codifica UTF-8 e colonne testuali per i nomi. Filtra per artista e titolo, oppure cerca un URI.
 
 Il registro ha una riga per URI. Le righe con lo stesso **Gruppo** formano una voce della dashboard. Il numero di gruppo vale per quella generazione e può cambiare al prossimo import. Per confrontare due esportazioni usa l’URI.

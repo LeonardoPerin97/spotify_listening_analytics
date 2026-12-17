@@ -69,7 +69,7 @@ class TestWikidata(unittest.TestCase):
         self.assertEqual(self.client.mb.requests,0)
         self.assertEqual(self.client.caa.requests,3)
         self.assertEqual(self.client.wiki.requests,1)
-        self.assertEqual(len(list((self.root/'images').glob('*.webp'))),3)
+        self.assertEqual(len(list((self.root/'downloaded').glob('*/*.webp'))),3)
         self.assertIn('MusicBrainz', cache.pauses_in_effect(self.root))
         query = parse_qs(urlsplit(urls[0]).query)['query'][0]
         self.assertIn('wdt:P436', query)
@@ -80,12 +80,12 @@ class TestWikidata(unittest.TestCase):
         rows = [record('A','One'),record('B','Two'),record('C','Three')]
         with patch.object(downloader,'urlopen',side_effect=HTTPError(config.MB,503,'busy',{'Retry-After':'7200'},None)):
             covers.sync(self.root,rows,'top:2',client=self.client)
-        before = (self.root/'job.json').read_bytes()
+        before = (self.root/'cache/job.json').read_bytes()
         client = downloader.Client(cache.pauses_in_effect(self.root))
         client.cancel.wait = Mock(return_value=False)
         with patch.object(downloader,'urlopen',side_effect=[response(binding('A','One')),io.BytesIO(self.img)]):
             covers.sync(self.root,rows,'resume',client=client,wikidata=True)
-        self.assertEqual((self.root/'job.json').read_bytes(),before)
+        self.assertEqual((self.root/'cache/job.json').read_bytes(),before)
         self.assertEqual(client.mb.requests,0)
         self.assertEqual(cache.read_records(self.root)[cache.key('B','Two')]['status'],'deferred')
         main = Mock()
@@ -103,7 +103,7 @@ class TestWikidata(unittest.TestCase):
 
     def test_known_id_404_no_implicit_musicbrainz(self):
         data = {cache.key('A','One'): dict(status='error',mbid=gid(1))}
-        (self.root/'covers.json').write_text(json.dumps(data))
+        cache.checkpoint(self.root, data)
         with patch.object(downloader,'urlopen',side_effect=HTTPError(config.CAA,404,'missing',{},None)) as get:
             covers.sync(self.root,[record('A','One')],'retry',client=self.client,wikidata=True)
         get.assert_called_once()

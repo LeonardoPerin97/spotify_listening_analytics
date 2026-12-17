@@ -1,4 +1,4 @@
-# Copertine degli album
+# Copertine di album e brani
 
 La dashboard incorpora le miniature quando genera l’HTML. Puoi aprirla offline e continuare a usarla mentre scarichi le immagini. Se una copertina manca, al suo posto compare un disco.
 
@@ -103,17 +103,17 @@ Il diagramma segue un album selezionato. Le frecce descrivono una ricerca comple
 
 ```mermaid
 flowchart TD
-    A{Miniatura già presente?} -->|Sì| B[Riusa il WebP]
-    A -->|No| C{File personale univoco?}
-    C -->|Sì| D[Converti e salva in WebP]
-    C -->|No| E{Modalità}
+    A{File personale valido?} -->|Sì| B[Usa la miniatura personale]
+    A -->|No| C{Miniatura già scaricata?}
+    C -->|Sì| M[Riusa il WebP]
+    C -->|No| E{Modalità di ricerca}
     E -->|Ordinaria| F[ID locale o MusicBrainz]
     E -->|Wikidata| G[ID locale o Wikidata]
     F --> H[Cover Art Archive · gruppo ed eventuali edizioni]
     G --> I[Cover Art Archive · solo gruppo identificato]
     H --> J{Fronte disponibile?}
     I --> J
-    J -->|Sì| D
+    J -->|Sì| D[Salva in WebP]
     J -->|No| K[Valuta Commons se abilitato e con ID noto]
     K --> L[Salva la miniatura o registra l’esito]
 ```
@@ -135,33 +135,125 @@ flowchart TD
 
 ## Immagini personali
 
-Inserisci ad esempio `data/covers/local/Opeth/Damnation.jpg`, poi esegui `python run_pipeline.py --covers all --artist "Opeth"`. Il programma cerca il file personale prima della rete per gli album ancora scoperti. Se due file corrispondono alla stessa coppia normalizzata, non ne sceglie uno arbitrariamente.
+### Foto degli artisti nelle classifiche
 
-Sono ammessi JPEG, PNG e WebP entro 15 MB e 4 milioni di pixel. Le risposte di rete hanno un limite di 2 MB. La conversione mantiene le proporzioni e produce un WebP di massimo 128 × 128 pixel, qualità 80.
+Crea `data/covers/local_artists/` e salva una foto per artista direttamente nella cartella. Per esempio, usa `data/covers/local_artists/Linkin Park.jpg`. Scegli una foto con il soggetto al centro per il ritaglio circolare. Dopo ogni modifica esegui `python run_pipeline.py` e ricarica la pagina. Le foto restano locali e vengono incorporate nel report. Il comando di download cerca solo copertine di album.
 
-Se Windows non accetta un carattere del titolo, leggi il nome atteso in `missing_covers.csv`. Salva direttamente la miniatura in formato WebP entro 100.000 byte con quel nome in `data/covers/images/`, poi esegui `python run_pipeline.py`.
+Usa il nome mostrato in dashboard. Il programma riconosce anche le grafie già associate all’artista. Se il nome è ambiguo, la foto è illeggibile o ci sono più file per lo stesso artista, il terminale segnala il problema e la classifica usa la prima alternativa disponibile.
+
+1. Foto personale dell’artista.
+2. Copertina dell’album con più riproduzioni nel periodo fra quelli dello stesso artista con un’immagine disponibile.
+3. Stesso criterio sull’intero storico se nel periodo manca ogni copertina.
+4. Icona dell’artista.
+
+La scelta vale per **Classifiche → Artisti**, per il PNG e per le Top 5 in **Panoramica** e **Nel tempo**. Cambiare l’indicatore della classifica mantiene la stessa immagine a parità di date.
+
+### Assegnare o sostituire una copertina
+
+1. Nella cartella di `run_pipeline.py` crea le sottocartelle mancanti indicate nella tabella.
+2. Salva una sola immagine per titolo, usando artista e titolo riportati nella dashboard. Per i brani puoi consultare le colonne **Artista album** e **Titolo in dashboard** di `reports/identita_brani.csv`.
+3. Esegui `python run_pipeline.py`. Ricarica la pagina se è già aperta. Questo comando funziona offline.
+
+| Destinazione | Esempio | Effetto |
+| --- | --- | --- |
+| Album | `data/covers/local/Linkin Park/From Zero.jpg` | Cambia la copertina dell’album e di tutti i brani che la usano. |
+| Singolo brano | `data/covers/local_tracks/The Ocean/Jurassic - Cretaceous.jpg` | Cambia la copertina di *Jurassic \| Cretaceous* per il singolo e l’edizione nell’album. Le versioni live e strumentale restano separate. |
+
+Per cambiare immagine, sostituisci il file e rilancia lo stesso comando. Se cambi estensione, sposta fuori dalla cartella la copia precedente. Per annullare la scelta, rimuovi il file personale e rigenera l’HTML. La pipeline riconosce le modifiche anche a parità di nome e data del file. La copia in `downloaded/` resta intatta.
+
+### Riutilizzare la copertina di un album
+
+Per far usare a un brano la copertina già disponibile di un album dello stesso artista, modifica `data/covers/track_albums.csv`. Salvalo in UTF-8 con la prima riga di intestazione e una riga per brano. Se un campo contiene un punto e virgola, racchiudilo tra virgolette doppie.
+
+```csv
+Artista;Brano;Album
+Linkin Park;The Emptiness Machine;From Zero
+```
+
+Per annullare la regola di questo esempio, togli la seconda riga e rilancia `python run_pipeline.py`. Se sostituisci la copertina di *From Zero*, il brano eredita la nuova immagine. La miniatura usata nell’esempio proviene dalla [copertina di From Zero](https://en.wikipedia.org/wiki/File:Linkin_Park_-_From_Zero.png).
+
+**Ordine di scelta per i brani**
+
+1. Immagine personale del brano.
+2. Copertina dell’album indicato nel CSV, se presente nello storico e dotato di immagine.
+3. Copertina dell’album scelto in base agli ascolti nel periodo.
+4. Icona del disco.
+
+Per ogni album vale prima l’immagine personale e poi la copia scaricata. La regola si applica nelle liste di brani di Panoramica, Classifiche, Diversità e Artisti, anche nel PNG delle classifiche. Il titolo dell’album, gli URI e le statistiche rimangono quelli dello storico.
+
+### Titoli ambigui e caratteri vietati da Windows
+
+Crea una cartella per artista in `local/` e in `local_tracks/`. Metti il file del brano direttamente nella cartella dell’artista. Lo stesso brano può comparire in più album. Le foto in `local_artists/` hanno come nome quello dell’artista.
+
+Sostituisci ogni carattere `< > : " / \ | ? *` con un trattino tra due spazi. Riduci gli spazi consecutivi a uno ed elimina punti e spazi finali. I nomi riservati, come `CON`, prendono un trattino basso iniziale. La pipeline applica queste regole ai download e riconosce i nomi corrispondenti nelle immagini personali. Il titolo nella dashboard e i campi di `track_albums.csv` mantengono la grafia originale.
+
+| Nome nello storico | Percorso personale relativo a `data/covers/` |
+| --- | --- |
+| The Ocean · Jurassic \| Cretaceous | `local_tracks/The Ocean/Jurassic - Cretaceous.jpg` |
+| The Ocean · Phanerozoic II: Mesozoic \| Cenozoic | `local/The Ocean/Phanerozoic II - Mesozoic - Cenozoic.webp` |
+| AC/DC | `local_artists/AC - DC.jpg` |
+| Fontaines D.C. | `local_artists/Fontaines D.C.jpg` |
+
+La ricerca tollera differenze di maiuscole, spazi e apostrofi tipografici. Mantieni accenti e diciture come “Deluxe”. I nomi lunghi possono essere abbreviati con un suffisso. Se il percorso è consentito dal sistema, il programma riconosce anche il nome personale per esteso.
+
+**Se due titoli producono lo stesso percorso**, il programma ignora il file ambiguo e stampa i nomi distinti da usare. Per esempio, `A/B` e `A:B` diventano entrambi `A - B`. Per scegliere il brano corretto, confronta il numero di gruppo nel terminale con la colonna **Gruppo** di `reports/identita_brani.csv`. Rinomina il file come suggerito e rilancia `python run_pipeline.py`. Mantieni un solo file per ciascun brano o album.
+
+Per gli album, dopo un download la colonna **Percorso personale** di `missing_covers.csv` riporta il percorso suggerito rispetto a `data/covers/`. Puoi usare l’estensione reale della tua immagine, ad esempio `.jpg` al posto di `.webp`.
+
+### Formati e controlli
+
+Sono ammessi JPEG, PNG e WebP fino a 15 MB e 4 milioni di pixel. Le risposte di rete hanno un limite di 2 MB. La conversione mantiene le proporzioni e produce un WebP di massimo 128 × 128 pixel, qualità 80. Per un file illeggibile o troppo grande, controlla il messaggio nel terminale e riprova con una copia ridotta.
+
+`python run_pipeline.py --covers status` conta anche gli album con immagine personale valida. I download facoltativi li saltano. Le immagini dedicate ai singoli brani lasciano invariato il conteggio degli album coperti. Le immagini e le preferenze personali restano escluse da Git. L’HTML incorpora le miniature e lo storico degli ascolti, quindi conservalo come file privato.
 
 ## File salvati sul computer
 
-I percorsi sono relativi a `data/covers/`, esclusa da Git. Puoi aggiornare il codice senza migrare questa cartella.
+I percorsi della tabella sono relativi a `data/covers/`. Questa cartella è esclusa da Git. Se trasferisci il progetto su un altro computer, copia l’intera cartella, compreso l’indice `cache/covers.json`.
 
 | Percorso | Contenuto |
 | --- | --- |
-| `images/` | Miniature pronte per l’HTML |
-| `local/` | Immagini personali organizzate per artista e titolo |
-| `covers.json` | Indice degli esiti con identificativi, date, provenienza e motivi degli errori disponibili |
-| `progress.jsonl` | Esiti successivi all’ultimo salvataggio dell’indice, integrati ogni 500 risultati e alla chiusura |
-| `job.json` | Selezione ordinata da riprendere, modalità, artista, data di avvio e scelta di Commons |
-| `pauses.json` | Primo istante consentito per riprovare ogni servizio |
-| `missing_covers.csv` | Album scoperti nell’archivio o per l’artista esaminato, anche fuori dalla Top, con ascolti e nome del file atteso |
-| `discographies/` | Titoli e identificativi MusicBrainz per artista, conservati per 30 giorni |
-| `wikidata/` | Cataloghi Wikidata per 30 giorni, oppure sette se vuoti |
+| `downloaded/Opeth/Damnation.webp` | Miniatura scaricata. Ogni artista ha la propria cartella. |
+| `local/Opeth/Damnation.jpg` | Copertina personale dell’album, con precedenza su quella scaricata. |
+| `local_artists/Linkin Park.jpg` | Foto dell’artista nelle classifiche. |
+| `local_tracks/Linkin Park/The Emptiness Machine.png` | Immagine riservata al brano. |
+| `track_albums.csv` | Preferenze per usare la copertina di un altro album dello stesso artista. |
+| `missing_covers.csv` | Album senza copertina, ascolti, stato e percorso personale suggerito. |
+| `cache/covers.json` | Indice permanente con artista, album, percorso, ID MusicBrainz, fonte ed esito della ricerca quando disponibili. |
+| `cache/discographies/Opeth.json` | Catalogo MusicBrainz dell’artista, valido 30 giorni. |
+| `cache/wikidata/opeth.json` | Catalogo alternativo, valido 30 giorni o 7 se vuoto. Il nome dell’artista è normalizzato. |
+| `cache/job.json` | Ultimo lotto, in ordine di ricerca, con modalità, artista, data di avvio e opzione Commons. |
+| `cache/pauses.json` | Primo istante consentito per riprovare ogni servizio. |
+| `cache/progress.jsonl` | Registro temporaneo dei risultati. Entra nell’indice ogni 500 esiti, alla chiusura e dopo un’interruzione. |
+| `cache/.download.lock` | Blocco condiviso da manutenzione e download. Può restare su disco anche dopo il rilascio. |
 
-La chiave di ogni WebP è lo SHA-256 della coppia esatta artista e titolo serializzata con `json.dumps([artist, album], ensure_ascii=False)` in UTF-8. Spazi e accenti influiscono sulla chiave. Il programma verifica anche le vecchie grafie riconosciute dell’artista, così può riusare i file precedenti.
+### Come leggere i JSON
+
+I documenti `.json` delle copertine usano UTF-8 e due spazi di rientro per livello. Ecco un estratto semplificato di una voce dell’indice.
+
+```json
+{
+  "artist": "Opeth",
+  "album": "Damnation",
+  "path": "downloaded/Opeth/Damnation.webp",
+  "status": "found"
+}
+```
+
+La chiave di ogni voce dell’indice è il codice SHA-256 calcolato sulla coppia esatta artista e titolo. Il campo `path` si riferisce a `data/covers/` e resta valido se sposti tutto il progetto. Per questo motivo evita di rinominare i file in `downloaded/`. Per i nuovi download il programma riserva i suffissi tra parentesi quadre ai nomi lunghi e ai conflitti tra percorsi. Il titolo mostrato in dashboard rimane quello originale.
+
+In una discografia, `artist` indica l’artista e `albums` associa titoli normalizzati e identificativi dei gruppi di pubblicazioni MusicBrainz. Possono comparire album mai ascoltati. `artist_id` identifica il profilo verificato, `partial` e `offset` conservano le pagine già lette, `complete` indica una lettura conclusa e `too_large` segnala il passaggio a ricerche mirate. Le date `updated`, `tried` e `started` sono espresse in secondi Unix.
+
+Durante un download, `progress.jsonl` conserva un risultato per riga per recuperare quelli completi anche se l’ultima scrittura viene interrotta. Il programma consolida le righe valide in `covers.json` e rimuove il registro temporaneo.
+
+### Pulizia automatica
+
+Al normale avvio e prima di un download il programma elimina solo i cataloghi riconosciuti scaduti in base a `updated`. Le immagini, l’indice, il lotto e le preferenze personali non scadono. I cataloghi rimossi vengono ricreati al successivo download che li richiede. La generazione ordinaria funziona offline.
+
+Se l’indice `cache/covers.json` è danneggiato, il programma interrompe la generazione e conserva il report esistente. Ripristina l’indice dalla tua copia di sicurezza insieme alle sue immagini. La cartella `cache/` contiene anche dati permanenti, quindi conservala quando copi il progetto.
 
 ## Dove intervenire nel codice
 
-Il punto di ingresso per il download è `pipeline.sync_covers()`, che legge lo storico, applica gli alias degli artisti e chiama `covers.sync()`. La modalità `status` termina dopo la lettura. Per generare il report, `build_dashboard.py` chiama `covers.embedded()` e incorpora le miniature degli album presenti nello storico in `DATA.covers`.
+Il punto di ingresso per il download è `pipeline.sync_covers()`, che legge lo storico, applica gli alias degli artisti e chiama `covers.sync()`. La modalità `status` termina dopo la lettura. Per generare il report, `build_dashboard.py` chiama `covers.embedded()` e incorpora le miniature degli album presenti nello storico in `DATA.covers`. `track_artwork()` aggiunge le immagini dedicate in `DATA.trackCovers` e i rimandi agli album in `DATA.trackCoverAlbums`.
 
 | Modulo in [spotify_analytics/covers](../spotify_analytics/covers/) | Responsabilità |
 | --- | --- |
@@ -169,10 +261,13 @@ Il punto di ingresso per il download è `pipeline.sync_covers()`, che legge lo s
 | [manager.py](../spotify_analytics/covers/manager.py) | Selezione, ordinamento, stato e ripresa del lotto |
 | [batch.py](../spotify_analytics/covers/batch.py) | Esecuzione concorrente, passaggi successivi, avanzamento, Ctrl+C e salvataggi |
 | [downloader.py](../spotify_analytics/covers/downloader.py) | Richieste HTTP, pause, diagnosi degli errori e ricerca di una singola immagine |
+| [paths.py](../spotify_analytics/covers/paths.py) | Nomi portabili e percorsi delle immagini e dei cataloghi |
+| [maintenance.py](../spotify_analytics/covers/maintenance.py) | Controllo dei file di stato, consolidamento dei progressi e pulizia dei cataloghi scaduti |
 | [cache.py](../spotify_analytics/covers/cache.py) | Chiavi, indice, registro incrementale, pause salvate e CSV |
 | [musicbrainz.py](../spotify_analytics/covers/musicbrainz.py) | Confronto di crediti, gruppi, edizioni e discografie |
 | [wikidata.py](../spotify_analytics/covers/wikidata.py) | Identificazione alternativa e cataloghi locali |
 | [commons.py](../spotify_analytics/covers/commons.py) | Controllo di nome, proporzioni, provenienza e licenza |
+| [personal.py](../spotify_analytics/covers/personal.py) | Corrispondenza tra nomi e percorsi personali, gestione degli omonimi e delle regole CSV |
 | [images.py](../spotify_analytics/covers/images.py) | File personali, conversione WebP e incorporamento nell’HTML |
 | [config.py](../spotify_analytics/covers/config.py) | Indirizzi, tempi, limiti, scadenze e qualità delle immagini |
 

@@ -9,6 +9,7 @@ Avvio:
 """
 import argparse
 from . import artist_identity, covers as artwork
+from .covers import maintenance, paths, personal
 from . import track_identity as identity
 import importlib.metadata
 import shutil
@@ -57,7 +58,7 @@ def write_state(path, state):
 
 def environment_signature():
     versions = {'python': sys.version.split()[0]}
-    for name in ('plotly', 'tzdata'):
+    for name in ('plotly', 'tzdata', 'Pillow'):
         try:
             versions[name] = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
@@ -92,6 +93,29 @@ def pipeline_lock(path):
                 fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
+def cover_lock(folder):
+    """Coordina gli accessi in scrittura all’archivio delle copertine."""
+    root = folder / 'cache'
+    lock = root / '.download.lock'
+    if root.is_symlink() or lock.is_symlink():
+        raise OSError('Percorso di blocco delle copertine non valido')
+    root.mkdir(exist_ok=True, parents=True)
+    return pipeline_lock(lock)
+
+
+def maintain_covers(folder):
+    """Consente di leggere le miniature anche durante un download separato."""
+    if not (folder / 'cache').is_dir():
+        return
+    try:
+        with cover_lock(folder):
+            maintenance.prepare(folder)
+    except RuntimeError as exc:
+        print(f'Manutenzione rinviata · {exc}')
+    except OSError as exc:
+        print(f'Manutenzione incompleta · {exc}')
+
+
 def sync_covers(source: Path, covers: str, artist: Optional[str] = None, limit: Optional[int] = None,
                 commons: bool = False, standalone: bool = False, wikidata: bool = False) -> None:
     """Legge source e passa modalità, artista, limite e fonti al gestore delle copertine.
@@ -112,8 +136,7 @@ def sync_covers(source: Path, covers: str, artist: Optional[str] = None, limit: 
     if covers == 'status':
         run()
     else:
-        folder.mkdir(parents=True, exist_ok=True)
-        with pipeline_lock(folder / '.download.lock'):
+        with cover_lock(folder):
             run()
 
 
@@ -196,13 +219,23 @@ def update_dashboard(input_path, force, timezone, covers, artist, limit, commons
                 sync_covers(source, covers, artist, limit, commons, wikidata=wikidata)
             except (OSError, ImportError, RuntimeError) as exc:
                 print(f'Copertine non aggiornate: {exc}. Controlla rete e dipendenze.')
-        deps.extend((cache / 'images').glob('*.webp'))
+        else:
+            maintain_covers(cache)
+        downloads = paths.available(cache)
+        deps.extend(downloads.values())
         if credits.is_file():
             deps.append(credits)
         evidence = source.with_name(identity.DURATIONS)
-        signature = {'files': fingerprints(deps), 'source': source.name, 'digest': digest(source),
+        signature = {'covers': {k: v.relative_to(cache).as_posix() for k, v in downloads.items()},
+                     'files': fingerprints(deps), 'source': source.name, 'digest': digest(source),
                      'timezone': timezone, 'environment': environment_signature(),
                      'durations': digest(evidence) if evidence.is_file() else None}
+        # Un file personale illeggibile non deve impedire di aprire il report.
+        for path in personal.dependencies(cache):
+            try:
+                signature['files'].update(fingerprints([path]))
+            except OSError:
+                print(f"File personale non leggibile · {path.name}")
         if not prepare and prepared.get(source.name) != signature['digest']:
             print('Dati elaborati esterni o modificati. Il diagnostico potrebbe riferirsi ad altri dati.')
         if (not prepare and not force and signature == state.get('dashboard') and report.is_file()

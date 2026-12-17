@@ -154,9 +154,15 @@ Un’entità è nuova quando la sua prima comparsa nell’intero storico disponi
 
 Le schede riportano i totali distinti e, se il periodo è più corto dello storico, le prime comparse nel periodo. In **Varietà e scoperte** scegli artisti, brani o album e un’aggregazione annuale o mensile. Dieci ascolti dello stesso brano nello stesso mese contribuiscono per uno al conteggio dei brani distinti.
 
-Il riquadro delle scoperte mostra due risultati alla volta tra i primi cinque. La tabella riporta tutti i risultati. Su più anni puoi scegliere un anno o l’intero periodo. Con tutto lo storico è preselezionato l’ultimo anno, con un filtro pluriennale è preselezionato l’intero intervallo filtrato. Il selettore agisce solo su questo riquadro.
+Il riquadro delle scoperte mostra le prime due posizioni. Con **Mostra i primi 5** si vedono insieme le posizioni dalla prima alla quinta, o tutte quelle disponibili se sono meno di cinque. La tabella e il CSV riportano l’elenco completo.
 
-L’ordinamento usa le riproduzioni positive delle sole novità. **Nel periodo di scoperta** conta fino alla fine dell’intervallo indicato. **Fino al** giorno finale dello storico include anche gli ascolti successivi al filtro. Per esempio, un brano scoperto a dicembre con 2 ascolti a dicembre e altri 8 a gennaio vale 2 nel primo caso e 10 nel secondo, se questi sono tutti i suoi ascolti. I cinque grafici condividono la scala. L’asse mostra ore per un giorno, giorni per intervalli brevi nello stesso anno, mesi per intervalli più lunghi nello stesso anno e anni per intervalli pluriennali.
+Le frecce e il menu scelgono l’anno comune a **Scoperte**, **Quota di riascolti** e **Quota Top 10**. I tre indicatori usano solo le date incluse nel periodo generale, anche per gli anni incompleti. Con lo storico completo si parte dall’ultimo anno disponibile. Con un filtro pluriennale si parte da **Intero periodo**. Da questa vista la freccia sinistra porta all’ultimo anno e la destra al primo. Quando si sceglie un anno, le frecce si fermano ai limiti del filtro.
+
+In **Scoperte** puoi ordinare artisti, brani e album per **Riproduzioni** (predefinito), **Riproduzioni > 30 s** o **Minuti ascoltati**. La scelta aggiorna le posizioni, le barre, la tabella e il CSV. L’indicatore della Top 10 resta indipendente.
+
+La scoperta coincide sempre con il primo ascolto di durata positiva nello storico. Se ascolti un brano per 10 secondi a dicembre e per 2 minuti a gennaio, la scoperta resta a dicembre. Con **Riproduzioni > 30 s** entrano in classifica solo le novità con almeno un ascolto oltre la soglia nell’intervallo di conteggio. Gli ascolti di 30 secondi esatti valgono per le riproduzioni totali e i minuti. Per i minuti si sommano le durate in millisecondi prima di ordinare e arrotondare. A parità di valore si segue l’ordine alfabetico.
+
+**Nel periodo di scoperta** limita il conteggio alla fine dell’intervallo indicato. **Fino al** giorno finale dello storico include anche gli ascolti successivi al filtro. Per esempio, un brano scoperto a dicembre con 2 ascolti a dicembre e altri 8 a gennaio vale 2 nel primo caso e 10 nel secondo, se questi sono tutti i suoi ascolti. I cinque grafici condividono la scala. L’asse mostra ore per un giorno, giorni per intervalli brevi nello stesso anno, mesi per intervalli più lunghi nello stesso anno e anni per intervalli pluriennali.
 
 Il grafico **Varietà e scoperte** divide il totale distinto di ogni intervallo in categorie. Un nome è già conosciuto se compare nello storico prima del primo giorno incluso nell’intervallo. È nuovo se la sua prima comparsa cade nei giorni inclusi. Per i brani nuovi si verifica anche quando è comparso per la prima volta l’artista associato al primo ascolto del brano.
 
@@ -166,7 +172,7 @@ Se il filtro inizia a metà mese, gli ascolti precedenti al giorno iniziale rest
 
 ### Quota di riascolti
 
-Ogni evento successivo al primo dello stesso brano, anche su un altro URI del gruppo, è un riascolto, anche quando il primo evento precede il periodo selezionato. La quota è `numero di riascolti / R`. Misura la parte delle riproduzioni dedicata a brani già comparsi nello storico. A parità di timestamp si conserva l’ordine originale degli eventi.
+Ogni evento successivo al primo dello stesso brano, anche su un altro URI del gruppo, è un riascolto, anche quando il primo evento precede il periodo selezionato. La quota è `numero di riascolti / R`. Il numeratore e il denominatore si riferiscono entrambi alle date indicate nel titolo. Se scegli **Intero periodo**, la quota usa i totali di tutto il periodo. Se scegli di seguire gli ascolti successivi di una scoperta, cambia solo la classifica delle scoperte. In assenza di riproduzioni la quota è indefinita. A parità di timestamp si conserva l’ordine originale degli eventi.
 
 ### Distribuzione degli ascolti per brano
 
@@ -176,9 +182,7 @@ La somma delle altezze delle barre coincide con il numero di brani distinti. Nel
 
 ### Quota Top 10
 
-Per artisti, brani o album si sommano i primi dieci valori dell’indicatore scelto e si divide per il totale del periodo. Con al massimo dieci voci e un totale positivo, la quota è 100%. Il grafico ricalcola la graduatoria e la quota per ogni anno o mese. Le prime dieci voci possono quindi cambiare.
-
-Nel grafico **Percentuale sul totale**, ogni barra rappresenta un mese o un anno. I colori identificano le posizioni dalla prima alla decima. Il segmento grigio riunisce le altre posizioni. Con 200 riproduzioni su 1.000, il primo artista occupa il 20% della barra. Nei periodi con totale zero la quota è indefinita e la barra rimane vuota. La tabella riporta il nome, il volume, la quota e la copertura di ogni posizione.
+Per artisti, brani o album si sommano i primi dieci valori dell’indicatore scelto e si divide per il totale del periodo. Con al massimo dieci voci e un totale positivo, la quota è 100%. Le frecce e il menu delle scoperte ricalcolano sia la classifica sia il totale per le date dell’anno indicato nel titolo. Con **Intero periodo** si calcolano i primi dieci su tutte le date selezionate insieme. Se il totale è zero compare un trattino. Il menu accanto al titolo permette di scegliere tra minuti, riproduzioni e riproduzioni oltre 30 secondi.
 
 ### Somiglianza fra anni
 
@@ -198,7 +202,9 @@ Le entità con valore zero per l’indicatore scelto sono escluse. La quota di u
 
 Top N accetta valori da 1 a 1.000. Il grafico e il PNG mostrano fino a 100 voci. La tabella e il CSV riportano tutte le voci richieste e disponibili.
 
-Nelle classifiche di brani e album, la copertina segue la stessa regola della scheda artista. Per un brano con più edizioni si sceglie l’URI con più riproduzioni nel periodo e poi l’album con più riproduzioni di quell’URI. Le parità si risolvono con la durata ascoltata e poi con l’ascolto più recente. La scelta dell’immagine è indipendente dall’indicatore della classifica. Se manca la miniatura appare un disco. Selezionando il nome dell’artista si apre la scheda corrispondente.
+Nella classifica degli artisti la [foto personale](COPERTINE.md#foto-degli-artisti-nelle-classifiche) ha la precedenza. Se manca, si ordinano gli album dello stesso artista con una copertina disponibile per numero di riproduzioni nel periodo, anche quando la classifica usa i minuti o gli ascolti oltre 30 secondi. A parità si segue l’ordine alfabetico del titolo e poi l’indice interno. Solo se nessun album ascoltato nel periodo ha una copertina si ripete la ricerca sull’intero storico. Se anche questa ricerca è vuota, si usa l’icona dell’artista.
+
+Nelle classifiche di brani e album, la copertina segue la stessa regola della scheda artista. Per un brano con più edizioni si sceglie l’URI con più riproduzioni nel periodo e poi l’album con più riproduzioni di quell’URI. Le parità si risolvono con la durata ascoltata e poi con l’ascolto più recente. La scelta dell’immagine è indipendente dall’indicatore della classifica. Le [preferenze personali](COPERTINE.md#immagini-personali) danno priorità all’immagine del brano, poi all’album scelto nel CSV e infine alla selezione automatica. Per ciascun album un file personale prevale sulla miniatura scaricata. I conteggi e gli album di provenienza rimangono invariati. Se manca la miniatura appare un disco. Selezionando il nome dell’artista si apre la scheda corrispondente.
 
 ## Artisti
 
@@ -206,7 +212,7 @@ Nelle classifiche di brani e album, la copertina segue la stessa regola della sc
 
 La scheda usa il periodo generale. Il tempo di ascolto somma le durate e viene espresso in ore decimali o, per totali brevi, in minuti o secondi. Riproduzioni, giorni distinti, brani e album unici includono tutti gli eventi musicali con durata positiva. **Mesi attivi** conta i mesi con almeno un ascolto dell’artista sul totale dei mesi di calendario toccati dalla selezione, compresi quelli parziali o senza ascolti.
 
-Le otto schede mostrano tempo di ascolto, riproduzioni totali, riproduzioni oltre 30 secondi, giorni attivi, primo ascolto, brani distinti, album distinti e posizione per minuti ascoltati. La quota oltre 30 secondi si calcola sulle riproduzioni dell’artista nel periodo. Il dettaglio affianca il periodo selezionato all’intero storico. Quando coincidono, la tabella mostra solo ultimo ascolto, mese di picco e mesi attivi, perché gli altri valori sono già in alto. La scheda **Primo ascolto** si riferisce sempre allo storico. Le immagini in alto sono fino a tre copertine diverse disponibili, in ordine di riproduzioni nel periodo. Se ne mancano, si usano le più ascoltate dello stesso artista nello storico.
+Le otto schede mostrano tempo di ascolto, riproduzioni totali, riproduzioni oltre 30 secondi, giorni attivi, primo ascolto, brani distinti, album distinti e posizione per minuti ascoltati. La quota oltre 30 secondi si calcola sulle riproduzioni dell’artista nel periodo. Il dettaglio affianca il periodo selezionato all’intero storico. Le righe **Tempo di ascolto** e **Riproduzioni** riportano solo i valori numerici. Quando coincidono, la tabella mostra solo ultimo ascolto, mese di picco e mesi attivi, perché gli altri valori sono già in alto. La scheda **Primo ascolto** si riferisce sempre allo storico. Le immagini in alto sono fino a tre copertine diverse disponibili, in ordine di riproduzioni nel periodo. Se ne mancano, si usano le più ascoltate dello stesso artista nello storico.
 
 - **Primo ascolto / Prima apparizione** e **Ultimo ascolto** sono le date della prima e dell’ultima riproduzione dell’artista nell’intervallo indicato dal gruppo. Nel periodo selezionato si usano esclusivamente le riproduzioni comprese tra le due date del filtro, estremi inclusi. La prima apparizione nello storico è la prima osservata nei dati disponibili.
 - **Mese di massimo ascolto** è il mese con più tempo di ascolto dell’artista. Accanto al mese si legge il tempo corrispondente. Nel gruppo del periodo selezionato contano soltanto i giorni inclusi nel filtro, anche quando il mese è parziale. Nel gruppo dell’intero storico si usa tutta la cronologia disponibile. In caso di parità compare il primo mese in ordine cronologico.
@@ -246,14 +252,15 @@ Gli identificativi indicano la parte del nome CSV che precede le due date ISO. I
 | Media della misura al giorno | Giorni inclusi per intervallo | `aggregateDays` | `serie_temporale` |
 | Dettaglio temporale | Giorni inclusi nella barra scelta | `intervalData` | `dettaglio_intervallo` |
 | Media e quota per fascia | Giorni o totale della misura nel filtro | `habitStats` | `fasce_orarie` |
-| Riproduzioni delle novità | Primo ascolto nell’intervallo di scoperta | `discoveryList` | `scoperte` |
+| Indicatore delle scoperte | Primo ascolto nell’intervallo di scoperta, valore positivo nelle date di conteggio | `discoveryList`, `discoverySeries` | `scoperte` |
 | Medie mobili | 7, 30 e 365 giorni interamente nel filtro | `moving` | `medie_mobili` |
 | Giorno e ora, media | Occorrenze del giorno nel filtro | `renderHabits` | `giorni_ore` |
 | Sessioni e minuti | ID con almeno un evento incluso | `sessionSummary` | `sessioni`, `statistiche_sessioni` |
 | Prime comparse % | Entità distinte dell’intervallo | `discoveryBreakdown` | `scoperte_per_periodo` |
-| Quota Top 10 | Totale dell’indicatore per intervallo | `topShareCard` | `quota_top10` |
+| Quota Top 10 | Totale dell’indicatore nelle date delle scoperte | `discoveryWindow`, `topTenShares` | Riepilogo in Diversità |
+| Quota di riascolti | Riproduzioni nelle date delle scoperte | `discoveryWindow`, `repeatSummary` | Riepilogo annuale in Diversità |
 | Jaccard % | Unione delle presenze nei due anni | `jaccard` | `jaccard_coppie` |
-| Posizione e quota % | Tutte le voci del periodo, anche fuori Top N | `ranking`, `topPeriods` | `classifica`, `top10_per_periodo` |
+| Posizione e quota % | Tutte le voci del periodo, anche fuori Top N | `ranking` | `classifica` |
 | Ascolti nel tempo | Riproduzioni dell’artista nel periodo | `profileTimeSeries` | `ascolti_artista` |
 | Compresenze % | Sessioni dell’artista nel filtro | `profileStats` | `artisti_stesse_sessioni` |
 | Intensità e costanza | Giorni dell’artista e settimane con musica | `artistPatterns` | `intensita_costanza_artisti` |

@@ -245,7 +245,6 @@ function renderOverview(a) {
   const rows = hourly
     ? t.x.map((x, i) => [x + ':00', f2(t.y[i])])
     : [...groups].map(([k, p]) => [k, coverage(p, grain), fmt(p.days), f2(value(p.v, 2) / p.days)]);
-  labelPeak(t);
   const trend = card(
     hourly ? 'Minuti per ora di fine' : 'Minuti al giorno',
     '<button class="jump" data-route="timeline">Nel tempo</button>' +

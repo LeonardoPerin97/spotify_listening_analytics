@@ -114,8 +114,6 @@ const state = {
   discoveryEntity: 0,
   discoveryGrain: 'year',
   discoveryScale: 'share',
-  shareGrain: 'year',
-  shareEntity: 0,
   highlight: '',
   timelineView: 'general',
   homeEntity: 0,
@@ -125,7 +123,8 @@ const state = {
   findsEntity: 2,
   findsYear: '',
   findsScope: 'period',
-  findsPage: 0,
+  findsMetric: 0,
+  findsExpanded: false,
   patternLimit: 50,
   intensityThreshold: 20,
   consistencyThreshold: 50,
@@ -146,6 +145,10 @@ const state = {
 };
 const vec = () => [0, 0, 0];
 const over30 = (ms) => ms > 30000;
+// Durate espresse in millisecondi fino alla visualizzazione dei totali.
+function eventAmount(ms, metric) {
+  return metric === 2 ? ms : metric === 1 ? Number(over30(ms)) : 1;
+}
 function add(v, ms) {
   v[0]++;
   if (over30(ms)) v[1]++;

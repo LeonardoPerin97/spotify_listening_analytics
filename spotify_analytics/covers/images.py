@@ -6,13 +6,9 @@ import base64
 import io
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Optional
 
-from . import cache
+from . import cache, personal, paths
 from . import config as cfg
-from .cache import Album, Entry, Records
-
-LocalFiles = dict[Album, Optional[Path]]
 
 
 def thumbnail(raw: bytes) -> bytes:
@@ -54,72 +50,51 @@ def cached(path: Path) -> bytes | None:
     return None
 
 
+def personal_images(root, rows, aliases):
+    """Produce miniature temporanee, lasciando intatte immagini e indice dei download."""
+    yield from encode_images(personal.matches(root, rows, aliases))
+
+
+def artist_photos(folder, artists, aliases):
+    """Mappa ogni artista con una foto personale valida alla miniatura incorporata."""
+    return dict(encode_images(personal.artist_matches(folder, artists, aliases)))
+
+
+def encode_images(matches):
+    """Converte le immagini personali e scarta i file illeggibili o fuori limite."""
+    for i, path in matches:
+        try:
+            if path.stat().st_size > cfg.MAX_LOCAL_BYTES:
+                raise ValueError(f"File maggiore di {cfg.MAX_LOCAL_BYTES / 1e6:g} MB")
+            raw = thumbnail(path.read_bytes())
+        except (ValueError, OSError, ImportError, KeyError, SyntaxError) as exc:
+            print(f"Immagine locale ignorata · {path.name} · {exc}")
+            continue
+        yield i, base64.b64encode(raw).decode("ascii")
+
+
 def embedded(
     folder: Path, albums: Iterable[Sequence[str]], aliases: Mapping[str, str] | None = None
 ) -> dict[int, str]:
-    """Mappa gli indici album dell'HTML alle miniature Base64 presenti in folder/images.
-
-    albums contiene coppie (titolo, artista), nell'ordine del report. aliases collega i
-    vecchi nomi a quelli mostrati. Ignora file assenti o illeggibili. Nessuna scrittura.
-    """
-    folder = folder / "images"
-    if not folder.is_dir():
-        return {}
-    names = {p.stem for p in folder.glob("*.webp")}
-    out = {}
-    for i, (album, artist) in enumerate(albums):
-        for token in cache.image_keys(artist, album, aliases or {}):
-            if token in names:
-                raw = cached(folder / (token + ".webp"))
-                if raw:
+    """Associa ogni album alla copertina personale o al primo WebP valido in cache."""
+    albums = list(albums)
+    aliases = aliases or {}
+    out = dict(personal_images(folder / "local", albums, aliases))
+    names = paths.available(folder)
+    if names:
+        for i, (album, artist) in enumerate(albums):
+            if i in out:
+                continue
+            for token in cache.image_keys(artist, album, aliases):
+                if token in names and (raw := cached(names[token])):
                     out[i] = base64.b64encode(raw).decode("ascii")
                     break
     return out
 
 
-def local_files(folder: Path) -> LocalFiles:
-    """Indicizza local/Artista/Titolo per coppia normalizzata. Due candidati danno None.
-
-    Solo i percorsi effettivamente trovati su disco sono usati per leggere file locali.
-    """
-    files: LocalFiles = {}
-    for path in (folder / "local").glob("*/*"):
-        if path.suffix.lower() not in cfg.LOCAL_EXTENSIONS or not path.is_file():
-            continue
-        pair = cache.norm(path.parent.name), cache.norm(path.stem)
-        files[pair] = path if pair not in files else None
-    return files
-
-
-def import_local(
-    folder: Path, queue: list[Entry], files: LocalFiles, records: Records, valid: set[str]
-) -> list[Entry]:
-    """Importa le immagini personali, aggiorna records e valid e restituisce la coda residua.
-
-    Un file illeggibile lascia l'album in coda. Un errore di scrittura propaga OSError.
-    """
-    if not files:
-        return queue
-    for token, artist, album in queue:
-        path = files.get((cache.norm(artist), cache.norm(album)))
-        if not path:
-            continue
-        try:
-            if path.stat().st_size > cfg.MAX_LOCAL_BYTES:
-                raise ValueError(f"File maggiore di {cfg.MAX_LOCAL_BYTES / 1e6:g} MB")
-            raw = thumbnail(path.read_bytes())
-        except (ValueError, OSError) as exc:
-            print(f"Immagine locale ignorata: {path.name} · {exc}")
-            continue
-        cache.atomic(folder / "images" / (token + ".webp"), raw)
-        valid.add(token)
-        records[token] = {
-            "artist": artist,
-            "album": album,
-            "status": "found",
-            "source": "locale",
-            "mbid": cache.known_id(records.get(token, {})),
-            "version": cfg.SEARCH_VERSION,
-        }
-        print(f"Immagine locale · {artist} — {album}", flush=True)
-    return [row for row in queue if row[0] not in valid]
+def track_artwork(folder, data, aliases, covers):
+    """Le preferenze riguardano il gruppo di URI e non cambiano l’album degli eventi."""
+    tracks = data.get("tracks", [])
+    direct = dict(personal_images(folder / "local_tracks", tracks, aliases))
+    choices = personal.album_rules(folder, tracks, data["albums"], aliases, covers)
+    return direct, choices

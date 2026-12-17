@@ -4,7 +4,7 @@ Esplora la tua cronologia estesa di Spotify in una pagina interattiva che funzio
 
 ## Aprire e aggiornare la dashboard
 
-Se hai già un progetto, estrai i file dell’aggiornamento nella cartella che contiene `run_pipeline.py`, mantenendo le sottocartelle. Conserva `data/`, `reports/` e la cartella nascosta `.git/`. Poi esegui `python run_pipeline.py`. Il programma riutilizza le miniature disponibili in `data/covers/`.
+Dalla cartella del progetto esegui `python run_pipeline.py`. Il programma riutilizza le miniature disponibili in `data/covers/`.
 
 Per consultare un report già generato, apri `reports/spotify_dashboard.html` con un doppio clic. La pagina funziona offline. Conserva sul tuo computer i JSON, i dati elaborati, le copertine e i report personali.
 
@@ -64,13 +64,36 @@ La [guida al riconoscimento dei brani](docs/IDENTITA_BRANI.md) spiega come legge
 
 ## Copertine nelle classifiche e nella scheda artista
 
-In **Classifiche** seleziona **Album** o **Brani**. Accanto alla posizione trovi la copertina, il titolo e il nome dell’artista. Seleziona il nome per aprire la scheda. Anche il PNG della classifica include le miniature.
+In **Classifiche → Artisti** ogni nome ha una miniatura circolare. La dashboard usa la foto personale dell’artista, se presente. Altrimenti sceglie l’album con più riproduzioni fra quelli con una copertina disponibile nel periodo. Se nessuno ha una copertina, estende la ricerca all’intero storico dello stesso artista. La stessa scelta vale per le Top 5 di Panoramica e Nel tempo e per il PNG della classifica.
+
+In **Album** e **Brani** accanto alla posizione trovi la copertina quadrata, il titolo e il nome dell’artista. Seleziona il nome per aprire la scheda.
 
 Apri **Artisti** e cerca il nome che ti interessa. Ogni brano mostra la copertina e il titolo dell’album. Se le date selezionate comprendono più anni, trovi anche gli ascolti anno per anno. La barra orizzontale confronta il totale con la prima posizione della stessa classifica. Il filtro del periodo e **Distribuzione per** aggiornano anche i grafici annuali.
 
-Per ciascun brano si usa l’edizione con più riproduzioni nel periodo. A parità contano prima il tempo ascoltato e poi la riproduzione più recente. La scelta resta la stessa passando da riproduzioni a minuti.
+In assenza di preferenze personali, per ciascun brano si usa l’edizione con più riproduzioni nel periodo. A parità contano prima il tempo ascoltato e poi la riproduzione più recente. La scelta resta la stessa passando da riproduzioni a minuti.
 
-La dashboard è autonoma. Il comando abituale `python run_pipeline.py` incorpora le miniature già disponibili e funziona senza Internet. Se manca un’immagine, compare un’icona a forma di disco.
+La dashboard è autonoma. Il comando abituale `python run_pipeline.py` incorpora le miniature già disponibili e funziona senza Internet. Se manca un’immagine, compare il simbolo dell’artista o del disco.
+
+### Dove trovare le copertine scaricate
+
+Le miniature scaricate sono in `data/covers/downloaded/Artista/Album.webp`. Per esempio, trovi `data/covers/downloaded/Linkin Park/From Zero.webp`. Il comando `python run_pipeline.py --covers status` mostra quante copertine sono disponibili senza collegarsi a Internet.
+
+**Conserva anche `data/covers/cache/covers.json`**. Il campo `path` collega ciascun album alla sua immagine. Per personalizzarla usa le cartelle indicate sotto. La [guida alle copertine](docs/COPERTINE.md#file-salvati-sul-computer) spiega quali cataloghi scadono e come leggere i JSON.
+
+### Scegliere una copertina a mano
+
+Per gli album e i brani crea una cartella per artista. Per le foto degli artisti basta il nome dell’artista. Sono ammessi JPG, PNG e WebP.
+
+Nei nomi dei file e delle cartelle sostituisci i caratteri vietati da Windows con un trattino tra due spazi. Per esempio, per *Jurassic | Cretaceous* usa `Jurassic - Cretaceous.jpg`. La dashboard conserva la grafia originale.
+
+| Cosa vuoi cambiare | Esempio nella cartella del progetto |
+| --- | --- |
+| Foto dell’artista nelle classifiche | `data/covers/local_artists/Linkin Park.jpg` |
+| Album e brani che ne usano la copertina | `data/covers/local/Linkin Park/From Zero.jpg` |
+| Solo un brano, comprese le sue edizioni raggruppate | `data/covers/local_tracks/The Ocean/Jurassic - Cretaceous.jpg` |
+| Usare per un brano la copertina di un altro album dello stesso artista | Aggiungi una riga in `data/covers/track_albums.csv` con le colonne `Artista;Brano;Album` |
+
+Esegui `python run_pipeline.py` dopo ogni modifica. Il file del brano ha la precedenza sulla regola CSV. Il file dell’album ha la precedenza sul download. Puoi sostituire l’immagine o rimuoverla per tornare alla scelta precedente. Le [istruzioni complete](docs/COPERTINE.md#immagini-personali) spiegano anche come gestire titoli uguali e caratteri vietati da Windows.
 
 ### Scaricare e aggiornare le copertine
 
@@ -102,7 +125,7 @@ Nella [guida alle copertine](docs/COPERTINE.md) trovi tutti i comandi, le regole
 | Panoramica | Consulta i totali e le medie. Nella Top 5 scegli artisti, brani o album e un indicatore. Apri **Classifiche** per proseguire con le stesse scelte. Apri **Durate e statistiche delle riproduzioni** per leggere media e mediana per ascolto. Seguono le statistiche delle sessioni e le regole di conteggio. |
 | Nel tempo | Seleziona una barra o usa le frecce sotto il grafico per esplorare le date incluse e la relativa Top 5. Nella stessa sezione trovi medie mobili, medie per mese e **Confronto tra artisti**. |
 | Abitudini | Leggi la mappa per giorno e ora, le medie per fascia oraria e per singola ora. In **Intensità e costanza degli artisti** confronta i minuti per giorno di ascolto e la frequenza settimanale. |
-| Diversità | Confronta novità e riascolti. Puoi scegliere un anno di scoperta e seguire gli ascolti successivi. Apri il dettaglio della quota Top 10 per analizzare le singole posizioni. Restano disponibili la varietà nelle sessioni e la somiglianza tra anni. |
+| Diversità | Confronta novità e riascolti. Le frecce e il menu delle scoperte cambiano anno anche per la quota di riascolti e la quota Top 10. In **Scoperte** scegli tra riproduzioni, riproduzioni > 30 s e minuti ascoltati. La scelta è indipendente dalla Top 10. Apri **Mostra i primi 5** per espandere i primi due risultati. Restano disponibili la varietà nelle sessioni e la somiglianza tra anni. |
 | Classifiche | La classifica si aggiorna mentre modifichi Top N. Puoi confermare anche con Invio. |
 | Artisti | Cerca un artista per vedere il primo ascolto nello storico, la posizione per minuti ascoltati e il numero e la quota delle riproduzioni oltre 30 secondi. Sotto i brani e gli album preferiti trovi il grafico temporale, gli artisti nelle stesse sessioni e il confronto con lo storico. |
 

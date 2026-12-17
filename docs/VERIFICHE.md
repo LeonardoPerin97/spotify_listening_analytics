@@ -59,28 +59,21 @@ Le prove del download in `test_album_covers.py` e `test_cover_jobs.py` usano ser
 
 I test in `test_wikidata_covers.py` simulano la ripresa con MusicBrainz in pausa, il successivo ritorno alla ricerca ordinaria, le ambiguità, le risposte vuote e i 404 con ID già noto. Controllano che la modalità alternativa non contatti MusicBrainz, che la richiesta dei cataloghi escluda titoli e dati di ascolto e che la stima del tempo si fermi in presenza di errori.
 
-I test in `test_cover_compatibility.py` verificano le funzioni pubbliche del pacchetto, il nome esatto di una miniatura con accenti, il riuso tramite alias e la ripresa di un lotto con l’ultima riga del registro troncata. Verificano anche la lettura delle pause senza modificare i file e la conversione proporzionale alla dimensione impostata in `config.py`. La [guida alle copertine](COPERTINE.md) indica come eseguire le sole prove di questi moduli.
+Le prove in `test_personal_covers.py` verificano i file per titolo e ID, gli alias, gli URI alternativi, le regole CSV e i conflitti. `test_integration.py` controlla che aggiunta, sostituzione e rimozione delle immagini aggiornino l’HTML mantenendo intatti i dati e i download. Per le scoperte si verificano anche le tre metriche, i due intervalli di conteggio, le somme delle barre, la stabilità del primo ascolto e il CSV dei minuti. Il controllo nel browser ricalcola dai singoli eventi le tre quote Top 10 per anno e per indicatore e le confronta con i valori visualizzati.
 
-Il test del browser verifica miniature e collegamenti nelle classifiche di brani e album, il ritorno dalla scheda artista, l’esportazione PNG, le dimensioni su schermi piccoli e la Top 5 in Panoramica. Il test JavaScript confronta anche le regole per le edizioni e gli indicatori della scheda artista.
+`test_cover_storage.py` verifica la formattazione dei JSON, il consolidamento dei progressi, la protezione degli indici danneggiati e la conservazione dei file esterni all’indice. Verifica inoltre la scadenza selettiva dei cataloghi, i nomi riservati, i conflitti di maiuscole e i percorsi fuori dall’archivio. I casi Windows sono simulati su Linux.
 
-**Verifica del 17 dicembre 2026.** Superati 92 test Python e 29 gruppi JavaScript. In Chromium 158, con la rete disattivata, la demo e lo storico esteso hanno superato le verifiche di navigazione, filtri, controlli, tabelle ed esportazioni. Le nuove prove coprono i dettagli temporali nei cinque raggruppamenti, le fasce orarie, le scoperte con e senza ascolti successivi e la scelta delle copertine. Il controllo sulle barre verifica il riempimento uniforme e la selezione tramite bordo. L’aggiornamento applicato a una copia della versione precedente ha prodotto lo stesso HTML a parità di dati e copertine.
+I test in `test_cover_compatibility.py` verificano le funzioni pubbliche del pacchetto, la codifica dei nomi con accenti, il riuso tramite alias e la ripresa di un lotto con l’ultima riga del registro troncata. Verificano anche la lettura delle pause senza modificare i file e la conversione proporzionale alla dimensione impostata in `config.py`. La [guida alle copertine](COPERTINE.md) indica come eseguire le sole prove di questi moduli.
 
-**Verifica del 16 dicembre 2026.** Dopo la riorganizzazione di `spotify_analytics/covers/` sono passati 92 test Python e 25 gruppi di test JavaScript. In Chromium 158 sono state verificate offline la demo e la dashboard dello storico esteso. Con gli stessi dati e le stesse miniature, l’HTML rigenerato e l’output di `--covers status` sono identici byte per byte ai risultati precedenti.
+Le prove sui percorsi verificano i caratteri vietati da Windows, i nomi riservati, le collisioni, le edizioni raggruppate e la lettura delle immagini salvate nei percorsi suggeriti dal CSV.
 
-**Verifica del 15 dicembre 2026.** Superati 71 test Python e 23 gruppi di test JavaScript. Percorso offline completato su demo e storico esteso in Chromium 158. I due formati dello stesso import hanno prodotto pagine HTML identiche. Le prove precedenti sono riportate sotto con la rispettiva data.
+I test delle foto personali verificano il riconoscimento delle grafie associate, la gestione dei file duplicati e la rigenerazione del report quando si aggiunge o rimuove una foto. In JavaScript si controllano la precedenza della foto, la scelta dell’album con più riproduzioni fra quelli con copertina e il ricorso all’intero storico.
 
-## Esito delle prove del 14 dicembre 2026
+Il test del browser verifica miniature e collegamenti nelle classifiche di artisti, brani e album, il ritorno dalla scheda artista, l’esportazione PNG, le dimensioni su schermi piccoli e la Top 5 in Panoramica. Il test JavaScript confronta anche le regole per le edizioni e gli indicatori della scheda artista.
 
-Ambiente Linux, Python 3.12.16, Plotly 6.9.0, tzdata 2026.6, Node 24.24.0, Playwright 1.62.0. Browser in modalità senza interfaccia grafica.
+## Verifiche automatiche
 
-| Prova | Risultato |
-| --- | --- |
-| Python | 31 test superati. Inclusi processi reali, sorgenti retrodatate, copie manuali, URI vuoto, risultato senza musica, rollback, output di fusi diversi e segnaposto nei metadati. |
-| JavaScript | 14 gruppi superati. Inclusi soglia, anni bisestili, giorni a zero, parità, quota Top 10, compresenze, quadranti e selezione automatica. |
-| Chromium 158 | Percorso offline completato su demo e archivio esteso. CSV con BOM e campi complessi, PNG, cambio larghezza, tastiera, filtri, zoom, ritorno e ricerca. |
-| Firefox 153 | Percorso offline completato sull’archivio esteso. Nessuna richiesta HTTP né errore JavaScript osservato. |
-| Adattamento | In Chromium, 8 viste a 320, 390, 1.024 e 1.440 px. Nessuna eccedenza orizzontale dell’intera pagina nei 32 casi. Le tabelle ampie scorrono nel proprio contenitore. |
-| Dati | Sullo stesso export CSV e SQLite prodotti coincidono byte per byte con le versioni di riferimento. Identico anche l’HTML ottenuto dalle due sorgenti con la nuova versione. |
+I test nel browser controllano la navigazione offline, i filtri, le tabelle, le esportazioni e la resa su schermi di diverse larghezze. Per ogni modifica esegui i test Python, quelli JavaScript e le prove di navigazione con la demo. Se hai un archivio esteso, ripeti il controllo sul report completo.
 
 ### Esempi di riferimento
 

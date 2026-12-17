@@ -23,7 +23,9 @@ La [guida alle copertine](COPERTINE.md) descrive i comandi, il flusso di ricerca
 - `covers.sync()` riceve da `pipeline.sync_covers()` le righe dello storico, gli alias e le opzioni. In modalità `status` legge soltanto lo stato. Per il download la pipeline acquisisce il blocco dedicato. Con `--covers-only` usa il CSV o SQLite già disponibile e può lavorare mentre aggiorni la dashboard.
 - `covers.embedded()` riceve dal generatore le coppie titolo e artista nell’ordine del report. Restituisce una mappa dagli indici degli album alle miniature Base64, incorporata in `DATA.covers`. Il browser non esegue richieste esterne.
 
-La pipeline include nel controllo di aggiornamento le impronte delle miniature e dei moduli Python del pacchetto. Il download conserva i nomi dei file, i cataloghi e il formato della coda delle versioni precedenti.
+La pipeline include nel controllo di aggiornamento le impronte delle miniature, dei file personali individuati da `personal.dependencies`, del CSV delle regole e dei moduli Python del pacchetto. Il generatore usa `images.track_artwork` per inserire `DATA.trackCovers` e `DATA.trackCoverAlbums` quando disponibili. `images.artist_photos` incorpora le foto locali in `DATA.artistPhotos` per indice dell’artista. In assenza di una foto, `rankingArtistImage` seleziona una copertina da `DATA.covers` in base alle date attive. `paths.available` collega gli identificativi alle miniature di `downloaded/` tramite il campo `path` dell’indice. La firma della dashboard dipende da queste associazioni e dal contenuto delle miniature. Un aggiornamento delle sole pause o delle discografie lascia invariata la firma.
+
+`pipeline.cover_lock` coordina manutenzione e download. Il processo di generazione può leggere le immagini durante un download separato e rimanda in questo caso la manutenzione. `maintenance.prepare` verifica i file di stato, consolida i progressi e rimuove i soli cataloghi scaduti. `cache.write_map` salva i JSON in UTF-8 con due spazi di rientro per livello. `paths.Downloads` riserva i nomi di artista e album e `paths.CatalogNames` quelli dei cataloghi. Il gestore conserva le chiavi SHA-256 e l’ordine della coda, così `--covers resume` riprende il lotto interrotto.
 
 ## Prima dell’importazione
 
@@ -107,8 +109,8 @@ Il calcolo delle sessioni usa timestamp UTC e durate originali. Dal solo giorno 
 | `20_overview.js` | Panoramica, durate, statistiche delle sessioni con `sessionSummary`, serie e medie mobili simultanee con `moving`. |
 | `22_interval.js` | Selezione nel grafico temporale e dettaglio locale con `intervalData`. La chiamata `analyse(lo, hi, true)` conserva in memoria il periodo generale. |
 | `25_habits.js` | Medie per giorno, ora e fascia oraria con `habitStats`, mappa SVG ed esportazione PNG. |
-| `30_diversity.js` | Varietà, riascolti, `topPeriods`, quota Top 10 e somiglianza tra anni. |
-| `32_discoveries.js` | Sintesi delle novità, riascolti e quote. `discoveryList` seleziona le prime comparse e `discoverySeries` calcola le serie della Top 5. |
+| `30_diversity.js` | Varietà, riepilogo annuale e somiglianza tra anni. |
+| `32_discoveries.js` | Sintesi delle novità e quota Top 10. `discoveryWindow` seleziona le stesse date per le scoperte, `repeatSummary` e `topTenShares`. `discoveryList` seleziona le prime comparse e ordina i risultati secondo `findsMetric`. `discoverySeries` calcola le serie della Top 5 con lo stesso indicatore. Entrambe usano `eventAmount` per sommare ogni evento. |
 | `40_rankings.js` | Top 5 condivisa fra Panoramica e Nel tempo. Classifiche del periodo, barre, quote e immagini esportabili. |
 | `50_patterns.js` | Grafico di intensità e costanza settimanale con minuti e giorni di ascolto in tabella. |
 | `60_artists.js` | Scheda artista, distribuzioni e compresenze. Il confronto automatico o manuale si apre in Nel tempo. |

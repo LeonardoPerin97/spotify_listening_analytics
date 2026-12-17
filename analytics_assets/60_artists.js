@@ -82,7 +82,7 @@ function trackBreakdown(items, rows, lo, hi, metric) {
     const [day, , ms, id, , album, , edition = 0] = row;
     const item = series.get(id);
     if (!item || day < lo || day > hi) continue;
-    item.counts[calendar[day].year - start] += metric === 2 ? ms : metric === 1 ? Number(over30(ms)) : 1;
+    item.counts[calendar[day].year - start] += eventAmount(ms, metric);
     const source = tally(item.editions, edition, ms, pos);
     if (!source.albums) source.albums = new Map();
     tally(source.albums, album, ms, pos);
@@ -96,10 +96,19 @@ function trackBreakdown(items, rows, lo, hi, metric) {
   return { years, series, max };
 }
 
-function albumImage(id) {
-  const image = DATA.covers?.[id];
+// Preferenza visiva per il brano. Album di provenienza, URI e conteggi restano invariati.
+function trackCover(id, album) {
+  const preferred = DATA.trackCoverAlbums?.[id];
+  return DATA.covers?.[preferred] ? preferred : album;
+}
+
+function albumImage(id, trackId) {
+  return artThumbnail(DATA.trackCovers?.[trackId] || DATA.covers?.[id], false);
+}
+
+function artThumbnail(image, artist) {
   const img = image ? `<img alt="" src="data:image/webp;base64,${image}" onerror="this.remove()">` : '';
-  return `<span class="album-art" aria-hidden="true">${entityIcon(2)}${img}</span>`;
+  return `<span class="album-art${artist ? ' artist-art' : ''}" aria-hidden="true">${entityIcon(artist ? 0 : 2)}${img}</span>`;
 }
 
 function trackYears(info, id, metric) {
@@ -141,7 +150,7 @@ function profileDistribution(p, entity, metric, period) {
       ? DATA.tracks[id][1] : displayName(id);
     const subtitle = songs ? `<div class="album-sub">${esc(DATA.albums[album][0])}</div>` : '';
     return `<li class="album-item">
-      <span class="album-rank">${i + 1}</span>${albumImage(album)}
+      <span class="album-rank">${i + 1}</span>${albumImage(songs ? trackCover(id, album) : album, songs ? id : undefined)}
       <div class="album-stats"><div class="album-caption">
         <span class="album-name">${esc(title)}</span>${shown(n)}</div>${subtitle}
         <div class="album-line" aria-hidden="true"><span style="width:${100 * n / top[0][1][metric]}%"></span></div>
@@ -264,8 +273,8 @@ function renderArtistProfile(a) {
     ['calendar','Primo ascolto',s=>date(s.firstDay)],
     ['calendar','Ultimo ascolto',s=>date(s.lastDay)],
     ['peak','Mese di picco',s=>s.peak?periodText(s.peak[0])+' · '+time(s.peak[1]):'—'],
-    ['clock','Tempo di ascolto',s=>time(s.total[2]), s=>s.total[2]/(full.total[2]||1)],
-    ['play','Riproduzioni',s=>fmt(s.total[0]), s=>s.total[0]/(full.total[0]||1)],
+    ['clock','Tempo di ascolto',s=>time(s.total[2])],
+    ['play','Riproduzioni',s=>fmt(s.total[0])],
     ['play','Riproduzioni > 30 s',s=>fmt(s.total[1])+' · '+pct(s.total[0]?s.total[1]/s.total[0]:null),s=>s.total[0]?s.total[1]/s.total[0]:null],
     ['calendar','Giorni attivi',(s,d)=>coverageText(s.days.size,d.days),(s,d)=>s.days.size/d.days],
     ['calendar','Mesi attivi',(s,d)=>coverageText(s.months.size,d.months),(s,d)=>s.months.size/d.months],
@@ -285,8 +294,7 @@ function renderArtistProfile(a) {
     <button class="csv-action" data-download="profilo" aria-label="Scarica CSV del profilo">CSV ↓</button></div>
     <table id="profilo"><thead><tr>${headers.map(h=>`<th scope="col">${h}</th>`).join('')}</tr></thead>
     <tbody>${comparison.map(([icon,label,,bar],i)=>`<tr><th scope="row">${outlineIcon(icon)}${esc(label)}</th>
-    ${cols.map((c,j)=>`<td>${esc(rows[i][j+1])}${bar?greenBar(bar(c.stats,c)):''}</td>`).join('')}</tr>`).join('')}</tbody></table>
-    ${whole?'':'<p class="note">Le barre confrontano i conteggi con lo storico. Per le percentuali mostrano la quota indicata.</p>'}</div>`;
+    ${cols.map((c,j)=>`<td>${esc(rows[i][j+1])}${bar?greenBar(bar(c.stats,c)):''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
   const covers=profileCovers(p,full);
   const stack=covers.length ? `<div class="sleeves" style="--sleeves:${covers.length}">${covers.map((l,i)=>`<div style="--order:${i}" title="${esc(DATA.albums[l][0])}">${albumImage(l)}</div>`).join('')}</div>`:'';
   const g = state.profileAggregation,
