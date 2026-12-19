@@ -26,11 +26,11 @@ def sample(size=7, single_size=1, title="Disco", single_plays=9):
 
 class AlbumChoice(unittest.TestCase):
     def test_thresholds_distinct_tracks_and_immutability(self):
-        for size in (1, 6, 7, 9):
+        for size in (1, 5, 6, 7, 9):
             data = sample(size, 3)
             data["events"].extend(data["events"][-1:] * 20)
             before = deepcopy(data)
-            self.assertEqual(reference_albums(data, {}, {}), {0: 1} if size >= 7 else {})
+            self.assertEqual(reference_albums(data, {}, {}), {0: 1} if size >= 6 else {})
             self.assertEqual(before, data)
         self.assertEqual(reference_albums(sample(7, 4), {}, {}), {})
         self.assertEqual(reference_albums(sample(single_plays=1), {}, {}), {0: 1})
@@ -67,9 +67,12 @@ class AlbumChoice(unittest.TestCase):
         data = sample()
         data["albums"].append(["Altro", "Duo"])
         data["events"] += [r[:5]+[2]+r[6:] for r in data["events"] if r[5] == 1]
-        self.assertEqual(reference_albums(data, {}, {}), {})
+        self.assertEqual(reference_albums(data, {}, {}), {0: 2})  # Altro precede Disco.
         self.assertEqual(reference_albums(data, catalog, {}), {0: 1})
-        self.assertEqual(reference_albums(data, {**catalog, ("Duo", "altro"): ("album", set())}, {}), {})
+        both = {**catalog, ("Duo", "altro"): ("album", set())}
+        self.assertEqual(reference_albums(data, both, {}), {0: 2})
+        data["events"].append([410, 2, 3000, 0, 0, 1, 0, 1])
+        self.assertEqual(reference_albums(data, both, {}), {0: 1})
         for name in ("Disco (Deluxe Edition)", "Duo Best Of"):
             data["albums"][2][0] = name
             self.assertEqual(reference_albums(data, {}, {}), {0: 1})
@@ -86,7 +89,7 @@ class AlbumChoice(unittest.TestCase):
         self.assertEqual(reference_albums(data, ep, {0: 0}), {})
         data["albums"].append(["Altro", "Duo"])
         data["events"].append([500, 3, 10, 0, 0, 2, 0, 1])
-        for kind, expected in (("ep", {}), ("album", {0: 2}), ("raccolta", {0: 1})):
+        for kind, expected in (("ep", {0: 2}), ("album", {0: 2}), ("raccolta", {0: 1})):
             catalog = {**ep, ("Duo", "altro"): (kind, set())}
             self.assertEqual(reference_albums(data, catalog, {}), expected)
         # Anche un EP prevalente senza singolo può avere un album di riferimento.
@@ -94,7 +97,25 @@ class AlbumChoice(unittest.TestCase):
         data["albums"][0][0] = "Disco"
         self.assertEqual(reference_albums(data, ep, {}), {0: 1})
         self.assertEqual(reference_albums(data, {**ep, ("Duo", "album"): ("album", set())}, {}), {0: 1})
-        self.assertEqual(reference_albums(data, {**ep, ("Duo", "album"): ("ep", set())}, {}), {})
+        self.assertEqual(reference_albums(data, {**ep, ("Duo", "album"): ("ep", set())}, {}), {0: 0})
+
+    def test_missing_image_reuses_same_track_and_artist_only(self):
+        data = sample(6)
+        data["albums"].append(["Altro", "Altro artista"])
+        data["events"] += [[400, 2, 3000, 0, 0, 2, 0, 1]] * 3
+        backups = {}
+        self.assertEqual(reference_albums(data, {}, {}, covers={0: "img", 2: "no"}, backups=backups), {0: 1})
+        self.assertEqual(backups, {0: 0})
+        backups.clear()
+        reference_albums(data, {}, {}, covers={2: "no"}, backups=backups)
+        self.assertEqual(backups, {})
+
+    def test_mixed_formats_use_thresholds_without_inventing_an_ep(self):
+        for other, threshold in (("singolo", 4), ("ep", 6)):
+            kinds = frozenset({"album", other})
+            catalog = {("Duo", "disco"): (kinds, set())}
+            self.assertEqual(reference_albums(sample(threshold - 1), catalog, {}), {})
+            self.assertEqual(reference_albums(sample(threshold), catalog, {}), {0: 1})
 
     def test_cached_types_and_local_overrides(self):
         with tempfile.TemporaryDirectory() as tmp:

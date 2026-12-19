@@ -27,10 +27,10 @@ def readable(text: str) -> str:
     return name
 
 
-def component(text: str, limit: int = 54, *, catalog: bool = True) -> str:
-    """I cataloghi distinguono le grafie originali. Le immagini usano nomi brevi e leggibili."""
+def component(text: str, limit: int = 54) -> str:
+    """Accorcia i nomi lunghi con un suffisso stabile, anche con caratteri fuori dal BMP."""
     name = readable(text)
-    if (catalog and name != text) or len(name.encode("utf-16-le")) > 2 * limit:
+    if len(name.encode("utf-16-le")) > 2 * limit:
         prefix = name.encode("utf-16-le")[:2 * (limit - 13)].decode("utf-16-le", "ignore")
         name = prefix.rstrip(". ") + " [" + short_id(text) + "]"
     return name
@@ -38,31 +38,6 @@ def component(text: str, limit: int = 54, *, catalog: bool = True) -> str:
 
 def portable(name: str) -> str:
     return unicodedata.normalize("NFC", name).casefold()
-
-
-class CatalogNames:
-    """Riserva i nomi prima delle ricerche concorrenti, anche su file system senza distinzione di caso."""
-
-    def __init__(self, folder: Path, group: str):
-        self.root = folder / "cache" / group
-        self.taken = {portable(p.name): p for p in self.root.glob("*.json")}
-        self.assigned = {}
-
-    def path(self, artist: str) -> Path:
-        if artist in self.assigned:
-            return self.assigned[artist]
-        stem = component(artist)
-        extra = " [" + short_id(artist) + "]"
-        # Se il primo omonimo è scaduto, continua a usare il secondo catalogo.
-        suffixes = (extra, "") if portable(stem + extra + ".json") in self.taken else ("", extra)
-        for suffix in suffixes:
-            path = self.root / (stem + suffix + ".json")
-            key = portable(path.name)
-            if key not in self.taken or (self.taken[key] == path and not path.is_symlink()
-                                         and cache.read_map(path).get("artist") == artist):
-                self.taken[key] = self.assigned[artist] = path
-                return path
-        raise OSError(f"Due cataloghi con nomi incompatibili per {artist}")
 
 
 def available(folder: Path, records: cache.Records | None = None) -> dict[str, Path]:
@@ -98,7 +73,7 @@ class Downloads:
     def artist_dir(self, artist: str) -> Path:
         if artist in self.artists:
             return self.artists[artist]
-        stem = component(artist, 44, catalog=False)
+        stem = component(artist, 44)
         name = stem
         i = 0
         while portable(name) in self.dirs:
@@ -121,7 +96,7 @@ class Downloads:
         if directory not in self.taken:
             self.taken[directory] = {portable(p.name) for p in directory.glob("*")}
         used = self.taken[directory]
-        stem = component(title, 58, catalog=False)
+        stem = component(title, 58)
         name = stem + ".webp"
         i = 0
         while portable(name) in used:

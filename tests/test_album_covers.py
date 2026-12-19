@@ -51,11 +51,11 @@ class TestAlbumCovers(unittest.TestCase):
 
     def test_exact_names_only(self):
         payload = {'release-groups': [group('A', 'Uno')]}
-        self.assertEqual(musicbrainz.match(payload, 'a', 'UNO'), MBID)
-        self.assertIsNone(musicbrainz.match(payload, 'B', 'Uno'))
-        self.assertIsNone(musicbrainz.match(payload, 'A', 'Uno Deluxe'))
+        self.assertEqual(musicbrainz.matching_groups(payload, 'a', 'UNO'), {MBID: None})
+        self.assertFalse(musicbrainz.matching_groups(payload, 'B', 'Uno'))
+        self.assertFalse(musicbrainz.matching_groups(payload, 'A', 'Uno Deluxe'))
         payload['release-groups'].append(group('A', 'Uno', MBID.replace('a', 'd')))
-        self.assertIsNone(musicbrainz.match(payload, 'A', 'Uno'))
+        self.assertEqual(len(musicbrainz.matching_groups(payload, 'A', 'Uno')), 2)
 
     def test_http_sequence(self):
         response = json.dumps({'release-groups': [group('A', 'Uno')]}).encode()
@@ -153,10 +153,12 @@ class TestAlbumCovers(unittest.TestCase):
                 self.assertEqual((uid, raw), (group_id, self.thumb))
                 self.assertEqual(get.call_args.args[0], config.CAA_RELEASE + MBID + '/front-250')
 
-    def test_no_guess_between_different_groups(self):
+    def test_editions_preserve_different_groups(self):
         releases = [dict(group('Duo', 'Uno'), status='Official', **{'release-group': {'id': uid}})
                     for uid in (MBID, MBID.replace('a', 'd'))]
-        self.assertEqual(musicbrainz.editions({'releases': releases}, 'Duo', 'Uno', None), (None, []))
+        formats, ids = musicbrainz.official_editions({'releases': releases}, 'Duo', 'Uno')
+        self.assertEqual(len(formats), 2)
+        self.assertEqual(len(ids), 2)
 
     def test_503_defers_without_repeating_the_request(self):
         client = downloader.Client()
@@ -222,17 +224,17 @@ class TestAlbumCovers(unittest.TestCase):
     def test_long_pause_survives_restart(self):
         err = HTTPError(config.MB, 429, 'busy', {'Retry-After': '7200'}, None)
         with patch.object(downloader, 'urlopen', side_effect=err) as send, redirect_stdout(io.StringIO()):
-            covers.sync(self.root, self.events, 'quick')
-            covers.sync(self.root, self.events, 'quick')
+            covers.sync(self.root, self.events, 'quick', api=True)
+            covers.sync(self.root, self.events, 'quick', api=True)
             self.assertEqual(send.call_count, 1)
         data = json.loads((self.root / 'cache/pauses.json').read_text())
         self.assertGreater(data['MusicBrainz'], time.time() + 7180)
 
-    def test_three_temporary_errors_then_recovers(self):
+    def test_two_temporary_errors_then_recovers(self):
         client = downloader.Client()
         client.cancel.wait = Mock(return_value=False)
         events = [event('Band', str(i)) for i in range(8)]
-        errors = [HTTPError(config.MB, 503, 'busy', {}, None) for _ in range(3)]
+        errors = [HTTPError(config.MB, 503, 'busy', {}, None) for _ in range(2)]
         calls = []
         def server(request, **kwargs):
             url = request.full_url
@@ -245,8 +247,8 @@ class TestAlbumCovers(unittest.TestCase):
                 raise errors.pop()
             return io.BytesIO(json.dumps({'release-groups': [group('Band', title)]}).encode())
         with patch.object(downloader, 'urlopen', side_effect=server), redirect_stdout(io.StringIO()):
-            covers.sync(self.root, events, 'quick', client=client)
-        self.assertEqual(len(calls), 11)
+            covers.sync(self.root, events, 'quick', client=client, api=True)
+        self.assertEqual(len(calls), 10)
         self.assertEqual(len(set(calls[:8])), 8)
         self.assertEqual(len(list((self.root / 'downloaded').glob('*/*.webp'))), 8)
         self.assertFalse(client.mb.paused)
@@ -256,7 +258,7 @@ class TestAlbumCovers(unittest.TestCase):
         client.cancel.wait = Mock(return_value=False)
         events = [event('Band', str(i)) for i in range(40)]
         with patch.object(downloader, 'urlopen', side_effect=TimeoutError()) as send, redirect_stdout(io.StringIO()):
-            covers.sync(self.root, events, 'all', client=client)
+            covers.sync(self.root, events, 'all', client=client, api=True)
             self.assertEqual(send.call_count, config.MAX_ERRORS)
         self.assertTrue(client.mb.paused)
         self.assertTrue((self.root / 'missing_covers.csv').is_file())
@@ -267,7 +269,7 @@ class TestAlbumCovers(unittest.TestCase):
         replies = [io.BytesIO(json.dumps({'release-groups': [group('A', 'Uno')]}).encode()),
                    HTTPError(config.CAA, 503, 'busy', {}, None), io.BytesIO(self.img)]
         with patch.object(downloader, 'urlopen', side_effect=replies) as send, redirect_stdout(io.StringIO()):
-            covers.sync(self.root, self.events[:1], 'quick', client=client)
+            covers.sync(self.root, self.events[:1], 'quick', client=client, api=True)
         self.assertEqual(sum(call.args[0].full_url.startswith(config.MB)
                              for call in send.call_args_list), 1)
         self.assertEqual(len(list((self.root / 'downloaded').glob('*/*.webp'))), 1)
@@ -317,5 +319,5 @@ class TestAlbumCovers(unittest.TestCase):
             finally:
                 mb_guard.release()
         with patch.object(downloader, 'urlopen', side_effect=server), redirect_stdout(io.StringIO()):
-            covers.sync(self.root, self.events, 'quick', client=client)
+            covers.sync(self.root, self.events, 'quick', client=client, api=True)
         self.assertTrue(art_started.is_set() and second_mb.is_set())

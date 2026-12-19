@@ -60,23 +60,22 @@ class TestCompatibility(unittest.TestCase):
         self.assertFalse((self.root / "cache/job.json").exists())
         self.http.assert_not_called()
 
-    def test_resume_job_with_truncated_journal(self):
+    def test_repeat_with_truncated_journal(self):
         second = cache.key(ARTIST, "Debut")
         group = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-        job = {"mode": "top:2", "started": 100, "tokens": [TOKEN, second]}
-        path = self.cache / "job.json"
-        path.write_text(json.dumps(job), encoding="utf-8")
         index = {TOKEN: {"status": "error"}, second: {"status": "error", "mbid": group}}
         (self.cache / "covers.json").write_text(json.dumps(index), encoding="utf-8")
         journal = self.cache / "progress.jsonl"
-        line = json.dumps([TOKEN, {"status": "missing", "tried": 101}])
+        from spotify_analytics.covers import config
+        tried = time.time()
+        line = json.dumps([TOKEN, {"status": "missing", "tried": tried, "version":config.SEARCH_VERSION}])
         journal.write_text(line + '\n["troncata",', encoding="utf-8")
         client = Mock()
         client.lookup.return_value = (group, None)
-        covers.sync(self.root, [event(TITLE), event("Debut"), event("Post")], "resume", client=client)
+        covers.sync(self.root, [event(TITLE), event("Debut")], "all", client=client)
         client.lookup.assert_called_once_with(ARTIST, "Debut", group)
-        self.assertEqual(json.loads((self.root / "cache/job.json").read_text(encoding="utf-8")), job)
-        self.assertEqual(cache.read_records(self.root)[TOKEN]["tried"], 101)
+        self.assertFalse((self.cache / "job.json").exists())
+        self.assertEqual(cache.read_records(self.root)[TOKEN]["tried"], tried)
         self.assertFalse(journal.exists())
 
     def test_status_preserves_saved_pause_and_index(self):

@@ -149,7 +149,7 @@ def status_text(record: Record | None) -> str:
             return "Non trovata con la ricerca precedente"
         return (
             "Album identificato, copertina non disponibile"
-            if record.get("mbid")
+            if record.get("mbid") or record.get("release_mbid")
             else "Nessuna corrispondenza univoca su MusicBrainz"
         )
     if status == "error":

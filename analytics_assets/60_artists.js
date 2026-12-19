@@ -96,14 +96,16 @@ function trackBreakdown(items, rows, lo, hi, metric) {
   return { years, series, max };
 }
 
-// Il riferimento è stabile. Solo l’immagine ripiega sull’edizione del periodo se manca.
+// Il titolo resta stabile anche quando si usa una copertina di riserva.
 function referenceAlbum(id, periodAlbum) {
   return DATA.trackCoverAlbums?.[id] ?? DATA.trackReferenceAlbums?.[id] ?? periodAlbum;
 }
 
 function trackCover(id, periodAlbum) {
   const preferred = referenceAlbum(id, periodAlbum);
-  return DATA.covers?.[preferred] ? preferred : periodAlbum;
+  if (DATA.covers?.[preferred]) return preferred;
+  if (DATA.covers?.[periodAlbum]) return periodAlbum;
+  return DATA.trackBackupAlbums?.[id] ?? periodAlbum;
 }
 
 function albumImage(id, trackId) {

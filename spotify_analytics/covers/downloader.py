@@ -19,10 +19,9 @@ from urllib.request import Request, urlopen
 
 from . import config as cfg
 from .cache import Record, known_id
-from .commons import commons_image
 from .images import thumbnail
-from .musicbrainz import Discographies, editions, match, quoted
-from .wikidata import WikidataCatalog
+from .direct import choose
+from .musicbrainz import matching_groups, official_editions, quoted
 
 
 class Lookup(Protocol):
@@ -58,12 +57,13 @@ class Service:
         self.cancel = cancel
         self.lock = Lock()
         self.failures = 0
+        self.failure_limit = cfg.MAX_ERRORS
+        self.max_wait = cfg.MAX_WAIT
         self.next_request = time.monotonic() + max(0, resume_at - time.time())
         self.resume_at = resume_at
         self.paused = resume_at > time.time() + cfg.MAX_WAIT
         self.persist: Callable[[], None] | None = None
         self.requests = 0
-        self.outage_hint = False
 
     def slow_down(self, code: int | None, requested: int) -> None:
         """Rallenta dopo un errore HTTP o di rete e conserva almeno i secondi richiesti dal server.
@@ -74,7 +74,7 @@ class Service:
         self.failures += 1
         self.interval = min(cfg.INTERVAL_CAP, max(cfg.SLOW_INTERVAL, self.interval * cfg.INTERVAL_GROWTH))
         delay = max(requested, min(cfg.MAX_BACKOFF, 2**self.failures), math.ceil(self.interval))
-        if code == 403 or requested > cfg.MAX_WAIT or self.failures >= cfg.MAX_ERRORS:
+        if code == 403 or requested > self.max_wait or self.failures >= self.failure_limit:
             self.paused = True
             delay = max(delay, cfg.FORBIDDEN_PAUSE if code == 403 else cfg.SUSPEND_PAUSE)
         self.resume_at = time.time() + delay
@@ -84,18 +84,6 @@ class Service:
         message = "servizio sospeso, riprova" if self.paused else "ripresa automatica"
         reason = f"HTTP {code}" if code else "problema di rete"
         print(f"{self.name} · {reason} · {message} tra almeno {delay} s", flush=True)
-        if (
-            self.name == "MusicBrainz"
-            and code == 503
-            and self.failures >= cfg.OUTAGE_HINT_AFTER
-            and not self.outage_hint
-        ):
-            self.outage_hint = True
-            print(
-                "MusicBrainz non disponibile. Per provare Wikidata, premi Ctrl+C una volta e poi esegui "
-                "python run_pipeline.py --covers resume --wikidata --covers-only",
-                flush=True,
-            )
 
     def get(self, url: str) -> bytes | None:
         """Scarica url entro i limiti del servizio. Restituisce None solo per un fronte assente.
@@ -112,7 +100,7 @@ class Service:
             self.next_request = time.monotonic() + self.interval
             self.requests += 1
             try:
-                timeout = cfg.WIKI_TIMEOUT if self.name == "Wikimedia" else cfg.HTTP_TIMEOUT
+                timeout = cfg.IMAGE_TIMEOUT if self.name == "Cover Art Archive" else cfg.HTTP_TIMEOUT
                 with urlopen(Request(url, headers={"User-Agent": cfg.AGENT}), timeout=timeout) as res:
                     data = bytes(res.read(cfg.MAX_BYTES + 1))
                     if len(data) > cfg.MAX_BYTES:
@@ -139,7 +127,7 @@ class Service:
 
 
 class Client:
-    """Riunisce le tre connessioni con limiti indipendenti e arresto condiviso."""
+    """Riunisce le due connessioni con limiti indipendenti e arresto condiviso."""
 
     def __init__(self, pauses: Mapping[str, float] | None = None) -> None:
         """Ripristina da pauses le scadenze Unix salvate per ogni servizio."""
@@ -149,8 +137,12 @@ class Client:
         self.caa = Service(
             "Cover Art Archive", cfg.CAA_INTERVAL, self.cancel, pauses.get("Cover Art Archive", 0)
         )
-        self.wiki = Service("Wikimedia", cfg.WIKI_INTERVAL, self.cancel, pauses.get("Wikimedia", 0))
-        self.catalog: Discographies | None = None
+        self.api = False
+        self.direct = None
+
+    def can_download(self, artist, album, previous):
+        """Gli ID locali rimangono utilizzabili con la ricerca online sospesa."""
+        return self.direct and "reason" not in self.direct.local(artist, album, previous)
 
     def get(self, url: str) -> bytes | None:
         """Instrada url al servizio corretto, mantenendo esiti ed eccezioni di Service.get."""
@@ -177,30 +169,66 @@ class Client:
         return thumbnail(raw) if raw else None
 
     def lookup(self, artist: str, album: str, mbid: str | None = None, *,
-               metadata: Record | None = None) -> tuple[str | None, bytes | None]:
-        """Cerca per artista e titolo, poi per edizione ufficiale. Riusa il gruppo mbid se noto.
-
-        Se fornito, metadata raccoglie il formato del gruppo per questa sola ricerca.
-        Restituisce gruppo e WebP, anche parzialmente assenti. Propaga gli errori di
-        rete e formato, allegando l'ID trovato per evitare una nuova ricerca.
-        """
+               metadata: Record | None = None, skip_front: bool = False) -> tuple[str | None, bytes | None]:
+        """Prova prima tutti i fronti dei gruppi, poi le edizioni con API abilitata."""
+        info = metadata if metadata is not None else {}
         prefix = "artist:" + quoted(artist) + " AND "
-        if not mbid and self.catalog:
-            mbid = self.catalog.find(self, artist, album, metadata)
-        elif not mbid:
-            groups = self.search(cfg.MB, prefix + "releasegroup:" + quoted(album), cfg.GROUP_LIMIT)
-            mbid = match(groups, artist, album, metadata)
+        online = self.direct is None or (self.api and not self.mb.paused)
+        size = len(self.direct.members.get((artist, album), ())) if self.direct else 0
+
+        def select(groups):
+            choice = choose(groups, album, size, source="MusicBrainz API")
+            first = choice.pop("mbid")
+            info.update(choice)
+            return first
+
+        def found(gid, raw):
+            if "candidates" in info:
+                info["choice_rank"] = list(info["candidates"]).index(gid) + 1
+            return gid, raw
+
+        invalid = None
+
+        def image(uid, edition=False):
+            nonlocal invalid
+            try:
+                return self.front(uid, edition=True) if edition else self.front(uid)
+            except ValueError as exc:
+                # Un fronte corrotto non esclude un altro gruppo utilizzabile.
+                invalid = exc
+                return None
+
         try:
-            if mbid:
-                raw = self.front(mbid)
-                if raw:
-                    return mbid, raw
-            results = self.search(cfg.MB_RELEASE, prefix + "release:" + quoted(album), cfg.RELEASE_LIMIT)
-            mbid, ids = editions(results, artist, album, mbid, metadata)
-            for rid in ids:
-                raw = self.front(rid, edition=True)
-                if raw:
-                    return mbid, raw
+            if not mbid and online:
+                payload = self.search(cfg.MB, prefix + "releasegroup:" + quoted(album), cfg.GROUP_LIMIT)
+                groups = matching_groups(payload, artist, album)
+                if groups:
+                    mbid = select(groups)
+            candidates = info.get("candidates", [mbid] if mbid else [])
+            if not skip_front:
+                for gid in candidates:
+                    raw = image(gid)
+                    if raw:
+                        return found(gid, raw)
+            if online:
+                payload = self.search(cfg.MB_RELEASE, prefix + "release:" + quoted(album), cfg.RELEASE_LIMIT)
+                formats, editions = official_editions(payload, artist, album)
+                if not candidates and formats:
+                    mbid = select(formats)
+                    candidates = info.get("candidates", [mbid])
+                if len(candidates) == 1 and formats.get(mbid):
+                    info.setdefault("release_type", formats[mbid])
+                for gid in candidates:
+                    for rid in editions.get(gid, ()):
+                        raw = image(rid, edition=True)
+                        if raw:
+                            info["edition_used"] = rid
+                            return found(gid, raw)
+            if invalid:
+                raise invalid
+            if not online and mbid:
+                info["front_missing"] = True
+                info["reason"] = "nessun fronte disponibile su Cover Art Archive"
             return mbid, None
         except (OSError, HTTPException, ValueError, TypeError, KeyError, Paused) as exc:
             # Una rete instabile non deve far perdere l'identificativo trovato.
@@ -218,47 +246,28 @@ class Result:
     metadata: Record = field(default_factory=dict)
 
 
-def fetch(
-    client: Lookup, artist: str, album: str, previous: Record, wiki: WikidataCatalog | None, commons: bool
-) -> Result:
-    """Cerca una copertina usando gli ID di previous e le sole fonti abilitate.
-
-    Se wiki è presente salta tutte le chiamate MusicBrainz. commons abilita
-    l'ultimo tentativo su un gruppo identificato. Restituisce in Result anche
-    gli errori previsti, senza scrivere l'indice condiviso. Ctrl+C viene propagato.
-    """
+def fetch(client: Lookup, artist: str, album: str, previous: Record) -> Result:
+    """Usa ID locali e fronti diretti. La ricerca di metadati remoti è facoltativa."""
     mbid = known_id(previous)
     extra: Record = {}
-    if mbid and previous.get("release_type"):
-        extra["release_type"] = previous["release_type"]
     try:
-        recent_miss = (
-            previous.get("status") == "missing"
-            and not previous.get("commons_checked")
-            and time.time() - previous.get("tried", 0) < cfg.MISSING_TTL
-        )
-        if (
-            commons
-            and isinstance(client, Client)
-            and mbid
-            and (previous.get("stage") == "commons" or recent_miss)
-        ):
-            raw = None
-        elif wiki is not None and isinstance(client, Client):
-            mbid = mbid or wiki.find(artist, album)
-            if not mbid:
-                return Result(None, metadata={"reason": "nessun identificativo univoco su Wikidata"})
-            # lookup cercherebbe altre edizioni su MusicBrainz dopo un 404.
-            raw = client.front(mbid)
-        elif isinstance(client, Client):
-            mbid, raw = client.lookup(artist, album, mbid, metadata=extra)
-        else:
+        if not isinstance(client, Client):
             mbid, raw = client.lookup(artist, album, mbid) if mbid else client.lookup(artist, album)
-        if not raw and commons and isinstance(client, Client) and mbid:
-            extra["stage"] = "commons"
-            raw, source = commons_image(client.wiki, mbid)
-            extra.pop("stage")
-            extra.update(source or {"commons_checked": True})
+        else:
+            extra = client.direct.local(artist, album, previous)
+            mbid = extra.pop("mbid", None)
+            rid = extra.get("release_mbid")
+            if rid:
+                raw = client.front(rid, edition=True)
+            elif mbid or (client.api and not client.mb.paused and client.direct.allow_search(artist, album)):
+                extra.pop("reason", None)
+                skip = (mbid and previous.get("mbid") == mbid and previous.get("front_missing")
+                        and previous.get("candidates") == extra.get("candidates")
+                        and client.api and not client.mb.paused
+                        and time.time() - previous.get("tried", 0) < cfg.MISSING_TTL)
+                mbid, raw = client.lookup(artist, album, mbid, metadata=extra, skip_front=bool(skip))
+            else:
+                return Result(None, metadata=extra)
         return Result(mbid, image=raw, metadata=extra)
     except (
         OSError,

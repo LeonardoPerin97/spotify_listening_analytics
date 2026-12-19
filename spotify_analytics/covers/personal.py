@@ -34,7 +34,7 @@ def dependencies(folder: Path) -> Iterator[Path]:
                 print(f"Immagine ignorata · {category}/{path.name} · percorso atteso {category}/Artista/Titolo{path.suffix}")
         yield from files(root)
     yield from artist_files(folder)
-    for name in (RULES, CATALOG):
+    for name in (RULES, CATALOG, "release_ids.json"):
         path = folder / name
         if path.is_file():
             yield path
@@ -53,7 +53,7 @@ def artist_files(folder: Path) -> Iterator[Path]:
 def spellings(text, limit):
     """Accetta anche una grafia originale valida e i nomi lunghi scritti a mano."""
     return {cache.norm(text), cache.norm(paths.readable(text)),
-            cache.norm(paths.component(text, limit, catalog=False))}
+            cache.norm(paths.component(text, limit))}
 
 
 def artist_names(artists, aliases):
@@ -120,8 +120,8 @@ class ImageNames:
             for name in forms[artist]:
                 for label in titles:
                     self.names[name, label].add(i)
-            self.suggested.append((paths.component(artist, 44, catalog=False),
-                                   paths.component(title, 58, catalog=False)))
+            self.suggested.append((paths.component(artist, 44),
+                                   paths.component(title, 58)))
         # Solo le omonimie richiedono un suffisso. Non dipende dall'ordine degli ascolti.
         for i, (artist, title) in enumerate(self.suggested):
             key = cache.norm(artist), cache.norm(title)

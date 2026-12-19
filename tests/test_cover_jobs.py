@@ -8,15 +8,14 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
-from urllib.parse import parse_qs, urlsplit
 
 from PIL import Image
 
 from spotify_analytics import covers, pipeline
 from spotify_analytics.covers import (
     cache,
-    commons,
     config,
+    direct,
     downloader,
     images,
     musicbrainz,
@@ -52,44 +51,17 @@ class CoverJobs(unittest.TestCase):
         self.client = downloader.Client()
         self.client.cancel.wait = Mock(return_value=False)
 
-    def test_discography_and_reuse(self):
-        calls = []
-        def server(request, **kwargs):
-            url = request.full_url
-            self.assertNotIn('privato', url)
-            if url.startswith(config.CAA):
-                return io.BytesIO(self.image)
-            calls.append(url)
-            params = parse_qs(urlsplit(url).query)
-            if 'query' in params:
-                n = int(params['query'][0].split('releasegroup:"')[1][:-1])
-                data = {'release-groups': [dict(group(n), **{'primary-type': 'Single'})]}
-            else:
-                self.assertEqual(params['artist'], [uid(1)])
-                self.assertEqual(params['limit'], ['100'])
-                data = {'release-groups': [dict(group(i), **{'primary-type': 'EP'}) for i in range(10)],
-                        'release-group-count': 10}
-            return io.BytesIO(json.dumps(data).encode())
-        events = [event(i) for i in range(10)]
-        with patch.object(downloader, 'urlopen', side_effect=server):
-            covers.sync(self.root, events, 'top:7', client=self.client)
-            covers.sync(self.root, events, 'all', client=self.client)
-        self.assertEqual(len(calls), 2)
-        self.assertEqual(len(list((self.root / 'downloaded').glob('*/*.webp'))), 10)
-        self.assertEqual(self.client.catalog.hits, 3)
-        records = cache.read_records(self.root)
-        self.assertEqual(records[cache.key('Band', '0')]['release_type'], 'singolo')
-        self.assertEqual(records[cache.key('Band', '9')]['release_type'], 'ep')
-
     def test_release_type_survives_error_and_cached_id(self):
+        self.client.direct = direct.Direct(self.root, {}, {}, [])
+        self.client.api = True
         response = {'release-groups': [dict(group(0), **{'primary-type': 'EP'})]}
         with patch.object(self.client, 'search', return_value=response) as search, \
                 patch.object(self.client, 'front', side_effect=[TimeoutError(), self.thumb]):
-            first = downloader.fetch(self.client, 'Band', '0', {}, None, False)
+            first = downloader.fetch(self.client, 'Band', '0', {})
             self.assertIsInstance(first.error, TimeoutError)
-            self.assertEqual(first.metadata, {'release_type': 'ep'})
+            self.assertEqual(first.metadata, {'release_type': 'ep', 'identified_by': 'MusicBrainz API'})
             previous = dict(first.metadata, mbid=first.mbid)
-            second = downloader.fetch(self.client, 'Band', '0', previous, None, False)
+            second = downloader.fetch(self.client, 'Band', '0', previous)
             self.assertEqual(second.metadata, first.metadata)
             self.assertEqual(second.image, self.thumb)
             self.assertEqual(search.call_count, 1)
@@ -104,52 +76,32 @@ class CoverJobs(unittest.TestCase):
         self.assertEqual(musicbrainz.release_type({'primary-type': 'Other'}), 'incerto')
         a = dict(group(0), **{'primary-type': 'EP'})
         b = dict(a, id=uid(999))
-        metadata = {}
-        self.assertIsNone(musicbrainz.match({'release-groups': [a, b]}, 'Band', '0', metadata))
-        self.assertFalse(metadata)
+        groups = musicbrainz.matching_groups({'release-groups': [a, b]}, 'Band', '0')
+        self.assertEqual(groups, {a['id']: 'ep', b['id']: 'ep'})
         editions = [dict(group(0), status='Official', **{'release-group': g}) for g in (a, b)]
-        musicbrainz.editions({'releases': editions}, 'Band', '0', None, metadata)
-        self.assertFalse(metadata)
-        musicbrainz.editions({'releases': editions[:1]}, 'Band', '0', None, metadata)
-        self.assertEqual(metadata, {'release_type': 'ep'})
+        formats, ids = musicbrainz.official_editions({'releases': editions}, 'Band', '0')
+        self.assertEqual(formats, groups)
+        self.assertEqual(set(ids), set(groups))
 
-    def test_paginated_catalog_resume_rejects_ambiguous_and_other_credits(self):
-        queue = [(str(i),'Band',str(i)) for i in range(6)]
-        catalog = musicbrainz.Discographies(self.root, queue)
-        client = Mock()
-        client.search.return_value = {'release-groups': [group(0)]}
-        catalog.find(client, 'Band', '0')
-        part1 = {'release-groups': [group(1), group(2), group(3, artist=8)], 'release-group-count': 4}
-        part2 = {'release-groups': [dict(group(2), id=uid(990))], 'release-group-count': 4,
-                 'release-group-offset': 3}
-        client.get.side_effect = [json.dumps(part1), TimeoutError(), json.dumps(part2)]
-        with self.assertRaises(TimeoutError):
-            catalog.find(client, 'Band', '1')
-        catalog = musicbrainz.Discographies(self.root, queue)
-        self.assertEqual(catalog.find(client, 'Band', '1'), uid(101))
-        self.assertIn('offset=3', client.get.call_args.args[0])
-        client.search.return_value = {'release-groups': []}
-        self.assertIsNone(catalog.find(client, 'Band', '2'))
-        self.assertIsNone(catalog.find(client, 'Band', '3'))
-
-    def test_six_503_then_automatic_recovery(self):
-        errors = [HTTPError(config.MB, 503, 'busy', {'Retry-After':'4'}, None) for _ in range(6)]
+    def test_two_503_then_automatic_recovery(self):
+        errors = [HTTPError(config.MB, 503, 'busy', {'Retry-After':'4'}, None) for _ in range(2)]
         response = io.BytesIO(json.dumps({'release-groups':[group(1)]}).encode())
         with patch.object(downloader, 'urlopen', side_effect=errors + [response, io.BytesIO(self.image)]):
-            covers.sync(self.root, [event(1)], 'all', client=self.client)
-        self.assertEqual(self.client.mb.requests, 7)
+            covers.sync(self.root, [event(1)], 'all', client=self.client, api=True)
+        self.assertEqual(self.client.mb.requests, 3)
         self.assertFalse(self.client.mb.paused)
         self.assertEqual(len(list((self.root / 'downloaded').glob('*/*.webp'))), 1)
-        self.assertGreaterEqual(max(call.args[0] for call in self.client.cancel.wait.call_args_list), 63)
+        self.assertGreaterEqual(max(call.args[0] for call in self.client.cancel.wait.call_args_list), 3)
         self.assertFalse(cache.pauses_in_effect(self.root))
 
-    def test_long_retry_after_continues(self):
+    def test_long_retry_after_defers_only_api(self):
         busy = HTTPError(config.MB, 503, 'busy', {'Retry-After':'300'}, None)
-        response = io.BytesIO(json.dumps({'release-groups':[group(1)]}).encode())
-        with patch.object(downloader, 'urlopen', side_effect=[busy, response, io.BytesIO(self.image)]):
-            covers.sync(self.root, [event(1)], 'quick', client=self.client)
-        self.assertGreater(self.client.cancel.wait.call_args.args[0], 298)
-        self.assertEqual(len(list((self.root / 'downloaded').glob('*/*.webp'))), 1)
+        with patch.object(downloader, 'urlopen', side_effect=busy) as send:
+            covers.sync(self.root, [event(1)], 'quick', client=self.client, api=True)
+        self.assertEqual(send.call_count, 1)
+        self.assertTrue(self.client.mb.paused)
+        self.assertFalse(self.client.caa.paused)
+        self.assertIn("MusicBrainz", cache.pauses_in_effect(self.root))
 
     def test_status_read_only_during_download(self):
         (self.root/'cache').mkdir()
@@ -161,18 +113,20 @@ class CoverJobs(unittest.TestCase):
         self.assertIn('errori: 1', self.stdout.getvalue())
         self.assertEqual(len(list(self.root.iterdir())), 1)
 
-    def test_resume_only_original_batch(self):
+    def test_repeat_recalculates_top_and_skips_successes(self):
         client = Mock()
         client.lookup.side_effect = [(uid(1), self.thumb), (None,None), KeyboardInterrupt()]
         events = [event(i) for i in range(8)] + [event(9,'Other')]*4
-        covers.sync(self.root, events, 'top:5', artist_filter='Band', limit=4, client=client)
+        args = dict(artist_filter='Band', limit=4, client=client)
+        covers.sync(self.root, events, 'top:5', **args)
         client.reset_mock(side_effect=True)
         client.lookup.return_value = (uid(1), self.thumb)
-        covers.sync(self.root, events+[event(8)]*5, 'resume', client=client)
-        self.assertEqual([c.args[1] for c in client.lookup.call_args_list], ['2','3'])
+        covers.sync(self.root, events+[event(8)]*5, 'top:5', **args)
+        self.assertEqual([c.args[1] for c in client.lookup.call_args_list], ['8', '2', '3'])
         client.reset_mock()
-        covers.sync(self.root, events, 'resume', client=client)
+        covers.sync(self.root, events+[event(8)]*5, 'top:5', **args)
         client.lookup.assert_not_called()
+        self.assertFalse((self.root / 'cache/job.json').exists())
 
     def test_top_and_retry_skip_never_tried(self):
         client = Mock()
@@ -202,27 +156,10 @@ class CoverJobs(unittest.TestCase):
             covers.sync(self.root, [event(2)], 'status')
         self.assertIn('Archivio: 1/1', output.getvalue())
 
-    def test_commons_licensed_fallback(self):
-        hits = {'results':{'bindings':[{'image':{'value':'http://commons.wikimedia.org/wiki/Special:FilePath/Album_cover.jpg'}}]}}
-        info = dict(thumburl='https://upload.wikimedia.org/test.jpg', width=300,height=302,
-                    extmetadata={'LicenseShortName':dict(value='CC0')})
-        meta = {'query':{'pages':[{'imageinfo':[info]}]}}
-        with patch.object(self.client,'lookup', return_value=(uid(1),None)), \
-                patch.object(self.client.wiki,'get', side_effect=[json.dumps(hits),json.dumps(meta),self.image]) as get:
-            covers.sync(self.root, [event(1)], 'quick', client=self.client)
-            get.assert_not_called()
-            covers.sync(self.root, [event(1)], 'update', client=self.client, commons=True)
-            self.assertEqual(get.call_count, 3)
-        record = cache.read_records(self.root)[cache.key('Band','1')]
-        self.assertEqual(record['source'],'Wikimedia Commons')
-        info['extmetadata']['LicenseShortName']['value']='CC BY'
-        with patch.object(self.client.wiki,'get',side_effect=[json.dumps(hits),json.dumps(meta)]):
-            self.assertEqual(commons.commons_image(self.client.wiki,uid(1)),(None,None))
-
     def test_cli_separate_download_and_status(self):
         with patch.object(pipeline,'sync_covers') as sync, patch.object(pipeline,'update_dashboard') as build, \
                 patch.object(pipeline.webbrowser,'open') as browser:
-            pipeline.main(['--covers','top','500','--covers-only','--commons','--limit','12'])
+            pipeline.main(['--covers','top','500','--covers-only','--api','--limit','12'])
             self.assertEqual(sync.call_args.args[1:],('top:500',None,12,True))
             pipeline.main(['--covers','status'])
             self.assertEqual(sync.call_args.args[1],'status')

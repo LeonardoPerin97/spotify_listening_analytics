@@ -45,8 +45,6 @@ class CoverStorage(unittest.TestCase):
 
     def test_checkpoint_pretty_json_and_repeat(self):
         cache.atomic(self.download, self.raw)
-        job = {"mode":"all","started":10,"tokens":[self.token]}
-        cache.write_map(self.cache / "job.json", job)
         cache.write_map(self.cache / "pauses.json", {"MusicBrainz":time.time() + 300})
         cache.append_result(self.root, self.token, dict(artist="Opeth", album="Damnation",
                             status="found", source="Cover Art Archive", path="downloaded/Opeth/Damnation.webp"))
@@ -54,7 +52,6 @@ class CoverStorage(unittest.TestCase):
         with pipeline.cover_lock(self.root):
             maintenance.prepare(self.root)
         self.assertEqual(self.download.read_bytes(), self.raw)
-        self.assertEqual(cache.read_map(self.cache / "job.json"), job)
         self.assertIn("MusicBrainz", cache.pauses_in_effect(self.root))
         records = cache.read_records(self.root)
         self.assertEqual(records[self.token]["source"], "Cover Art Archive")
@@ -68,27 +65,13 @@ class CoverStorage(unittest.TestCase):
         maintenance.prepare(self.root)
         self.assertEqual(before, self.snapshot())
 
-    def test_only_expired_catalogs_removed(self):
-        for group, days, name in (("discographies",31,"A"), ("wikidata",8,"B"),
-                                  ("discographies",8,"C"), ("wikidata",8,"D")):
-            self.write(f"cache/{group}/{name}.json", dict(
-                artist=name, updated=time.time()-86400*days, albums={"song":"id"} if name=="D" else {}))
-        unknown = self.write("cache/discographies/note.json", {"artist":"A","updated":1,"albums":{}})
-        manual = self.root / "local/Opeth/Damnation.jpg"
-        cache.atomic(manual, b"user")
+    def test_maintenance_preserves_local_index_and_images(self):
+        cache.atomic(self.cache / "catalog.sqlite3", b"private index")
+        cache.atomic(self.root / "local/Opeth/Damnation.jpg", b"user")
         cache.atomic(self.download, self.raw)
+        before = self.snapshot()
         maintenance.prepare(self.root)
-        self.assertFalse((self.cache / "discographies/A.json").exists())
-        self.assertFalse((self.cache / "wikidata/B.json").exists())
-        self.assertTrue((self.cache / "discographies/C.json").is_file())
-        self.assertTrue((self.cache / "wikidata/D.json").is_file())
-        with patch.object(maintenance.time, "time", return_value=time.time()+86400*31):
-            maintenance.prepare(self.root)
-        self.assertFalse((self.cache / "discographies/C.json").exists())
-        self.assertFalse((self.cache / "wikidata/D.json").exists())
-        self.assertTrue(unknown.exists())
-        self.assertEqual(manual.read_bytes(), b"user")
-        self.assertEqual(self.download.read_bytes(), self.raw)
+        self.assertEqual(self.snapshot(), before)
 
     def test_unindexed_image_is_not_overwritten(self):
         cache.atomic(self.download, b"other")
@@ -125,9 +108,6 @@ class CoverStorage(unittest.TestCase):
         cache.atomic(self.root / "outside.webp", self.raw)
         self.write("cache/covers.json", {self.token: {"path": "downloaded/../outside.webp"}})
         self.assertEqual(covers.embedded(self.root, [("Damnation","Opeth")]), {})
-        names = paths.CatalogNames(self.root, "discographies")
-        self.assertNotEqual(names.path("Band").name.casefold(), names.path("BAND").name.casefold())
-        self.assertEqual(names.path("../../A").parent, self.cache / "discographies")
 
     def test_invalid_index_left_in_place(self):
         index = self.cache / "covers.json"

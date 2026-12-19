@@ -72,7 +72,7 @@ Apri **Artisti** e cerca il nome che ti interessa. Ogni brano mostra la copertin
 
 **Album, EP e singoli.** Per un brano già unificato la dashboard preferisce l’album in studio, poi l’EP, poi il singolo. Per esempio, con 20 ascolti del singolo e 3 dell’EP, il brano mostra l’EP e conta 23 riproduzioni. Nella classifica degli album i 20 ascolti restano sul singolo e i 3 sull’EP.
 
-La scelta usa l’intero storico. Un EP richiede un formato esplicito. Durante la ricerca delle copertine il programma conserva il formato già restituito da MusicBrainz, senza richieste aggiuntive. Le correzioni in `data/covers/release_types.json` restano facoltative e hanno la precedenza. Vedi le [regole di scelta](docs/COPERTINE.md#album-di-riferimento) per i casi dubbi e le immagini mancanti.
+La scelta usa l’intero storico. Un EP richiede un formato esplicito. La dashboard legge direttamente il catalogo SQLite anche prima di scaricare le immagini. Se il formato è univoco basta un brano. Per stimare un album servono 6 brani distinti in totale, oppure 4 se l’unica alternativa nel catalogo è un singolo omonimo. Le correzioni in `data/covers/release_types.json` restano facoltative e hanno la precedenza. Vedi le [regole di scelta](docs/COPERTINE.md#album-di-riferimento) per i casi dubbi e le immagini mancanti.
 
 La dashboard è autonoma. Il comando abituale `python run_pipeline.py` incorpora le miniature già disponibili e funziona senza Internet. Se manca un’immagine, compare il simbolo dell’artista o del disco.
 
@@ -80,7 +80,7 @@ La dashboard è autonoma. Il comando abituale `python run_pipeline.py` incorpora
 
 Le miniature scaricate sono in `data/covers/downloaded/Artista/Album.webp`. Per esempio, trovi `data/covers/downloaded/Linkin Park/From Zero.webp`. Il comando `python run_pipeline.py --covers status` mostra quante copertine sono disponibili senza collegarsi a Internet.
 
-**Conserva anche `data/covers/cache/covers.json`**. Il campo `path` collega ciascun album alla sua immagine. Per personalizzarla usa le cartelle indicate sotto. La [guida alle copertine](docs/COPERTINE.md#file-salvati-sul-computer) spiega quali cataloghi scadono e come leggere i JSON.
+**Conserva anche `data/covers/cache/covers.json`**. Il campo `path` collega ciascun album alla sua immagine. Per personalizzarla usa le cartelle indicate sotto. La [guida alle copertine](docs/COPERTINE.md#file-salvati-sul-computer) spiega quando aggiornare il catalogo e come leggere i JSON.
 
 ### Scegliere una copertina a mano
 
@@ -101,26 +101,27 @@ Esegui `python run_pipeline.py` dopo ogni modifica. Il file del brano ha la prec
 
 ### Scaricare e aggiornare le copertine
 
-Dalla cartella del progetto, dopo aver preparato lo storico, puoi cercare le copertine dei primi 500 album per riproduzioni. Il secondo comando incorpora le nuove immagini nel report.
+Se hai già `data/covers/cache/catalog.sqlite3`, passa direttamente alla Top 500. Altrimenti crea il catalogo SQLite di tutti i gruppi di pubblicazioni MusicBrainz. Il download iniziale è di circa 1,25 GB. Puoi farlo anche prima di importare lo storico.
 
 ```powershell
-python run_pipeline.py --covers top 500 --covers-only
-python run_pipeline.py
+python run_pipeline.py --refresh-catalog
 ```
 
-Per controllare l’avanzamento usa `python run_pipeline.py --covers status`. Puoi interrompere il download con Ctrl+C e riprenderlo con `python run_pipeline.py --covers resume --covers-only`.
-
-**Se MusicBrainz continua a rispondere con HTTP 503**, premi Ctrl+C una volta e attendi il salvataggio. Riprendi lo stesso lotto senza interrogare MusicBrainz.
+Per scaricare le immagini mancanti della Top 500 e aggiornare la dashboard, esegui il comando seguente. **Se interrompi, ripeti lo stesso comando.**
 
 ```powershell
-python run_pipeline.py --covers resume --wikidata --covers-only
+python run_pipeline.py --covers top 500
 ```
 
-L’opzione `--wikidata` vale per il singolo avvio. Entrambe le modalità usano Cover Art Archive per le immagini. A fine download esegui `python run_pipeline.py` e ricarica la dashboard se era già aperta.
+Ogni avvio ricalcola la Top 500 sullo storico aggiornato e salta le immagini disponibili. Puoi alternare selezioni diverse. Ad esempio, dopo la Top 500 puoi passare a `--covers all` e tornare alla Top 500 senza perdere i progressi. Con `--covers-only` rimandi la generazione della dashboard.
 
-La ricerca online è facoltativa. A seconda della fonte invia nomi degli artisti, titoli degli album, identificativi o nomi dei file. Le date, i conteggi e le durate restano sul computer. Conserva localmente la cartella `data/covers/`, esclusa da Git.
+Gli album nuovi per te possono essere già presenti in `data/covers/cache/catalog.sqlite3`. Ripeti `--refresh-catalog` quando vuoi verificare se MusicBrainz ha pubblicato un nuovo archivio. Un catalogo integro con lo stesso contenuto viene riutilizzato.
 
-Nella [guida alle copertine](docs/COPERTINE.md) trovi tutti i comandi, le regole di abbinamento, le immagini personali, la gestione delle pause e la mappa del codice.
+La ricerca ordinaria confronta artista e titolo in locale. Con più corrispondenze il programma prova le copertine in ordine di preferenza e salva la prima immagine valida. Se più dischi hanno lo stesso titolo può servire una correzione manuale. Vedi [come controllare la scelta](docs/COPERTINE.md#come-si-sceglie-la-pubblicazione).
+
+Per provare anche l’API sui titoli assenti o sui gruppi senza copertina usa `python run_pipeline.py --covers top 500 --api`. Solo questa opzione invia artista e titolo all’API MusicBrainz. Date, durate e conteggi restano locali.
+
+Nella [guida alle copertine](docs/COPERTINE.md) trovi il flusso completo, esempi di ripresa e le regole per risolvere i casi dubbi. Il comando `python run_pipeline.py --covers status` mostra la copertura effettiva senza rete.
 
 ## Come leggere la dashboard
 

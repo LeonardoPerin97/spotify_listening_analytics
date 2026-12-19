@@ -5,82 +5,68 @@ from __future__ import annotations
 import sys
 import time
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from . import cache, images, maintenance, paths, personal
+from ..track_identity import title_key, version
+from . import cache, catalog, images, maintenance, paths, personal
 from . import config as cfg
 from .batch import duration, process_queue
-from .cache import Album, Entry, Record, Records, known_id, norm
-from .downloader import Lookup
+from .cache import Album, Entry, Records, known_id, norm
+from .direct import Direct
+from .downloader import Client, Lookup
 
 # Il preparatore fornisce un riferimento diagnostico e sei campi per evento.
 EventRows = Iterable[tuple[str, Iterable[object]]]
 
 
 def schedule(
-    entries: list[Entry],
-    valid: set[str],
-    records: Records,
-    mode: str,
-    limit: int | None,
-    commons: bool = False,
-    wikidata: bool = False,
+    entries: list[Entry], records: Records, mode: str, limit: int | None, client: Lookup | None
 ) -> list[Entry]:
-    """Ordina gli album ammessi dalle fonti e dalla modalità, poi applica limit.
+    """Ordina per disponibilità di ID, poi per novità e data del tentativo.
 
-    entries è già ordinato per ascolti e limitato alla Top richiesta. Le chiavi
-    valide e gli esiti negativi recenti sono esclusi salvo disponibilità di una
-    fonte nuova o richiesta esplicita di aggiornamento.
+    La selezione è già priva delle immagini disponibili. Il limite viene
+    applicato dopo aver escluso gli esiti invariati e i 404 recenti.
     """
     now = time.time()
-    todo: list[tuple[tuple[int, float], Entry]] = []
+    todo = []
     skipped = 0
+    network = client if isinstance(client, Client) else None
     for row in entries:
         token, artist, album = row
-        if token in valid:
-            continue
-        record = records.get(token, {})
-        status = record.get("status")
-        tried = record.get("tried", 0)
-        if not isinstance(tried, (int, float)):
-            tried = 0
+        old = records.get(token, {})
+        status = old.get("status")
         if mode == "retry" and status != "error":
             continue
-        mbid = known_id(record)
-        new_source = (commons and mbid and not record.get("commons_checked")) or (wikidata and not mbid)
-        if (
-            status == "missing"
-            and record.get("version") == cfg.SEARCH_VERSION
-            and mode != "update"
-            and not new_source
-            and now - tried < cfg.MISSING_TTL
-        ):
-            skipped += 1
-            continue
-        priority = (1, tried) if status in ("missing", "error", "deferred") else (0, 0)
-        todo.append((priority, row))
-    # L'ordinamento stabile mantiene la priorità per ascolti tra le voci equivalenti.
+        tried = old.get("tried", 0)
+        if not isinstance(tried, (int, float)):
+            tried = 0
+        local = network.direct.local(artist, album, old) if network else {}
+        if mode != "update":
+            if (network and status == "deferred" and local.get("reason")
+                    and old.get("reason") == local["reason"]
+                    and not (network.api and network.direct.allow_search(artist, album))):
+                skipped += 1
+                continue
+            if now - tried < cfg.MISSING_TTL:
+                same_group = (local.get("mbid") == old.get("mbid")
+                              and local.get("candidates") == old.get("candidates"))
+                same_id = same_group and local.get("release_mbid") == old.get("release_mbid")
+                if old.get("front_missing") and same_id and not (network and network.api):
+                    skipped += 1
+                    continue
+                if (status == "missing" and old.get("version") == cfg.SEARCH_VERSION
+                        and (not network or same_id)):
+                    skipped += 1
+                    continue
+        # Un esito locale senza ID non deve impedire di scaricare immagini note.
+        unresolved = bool(local.get("reason"))
+        repeated = status in ("missing", "error", "deferred")
+        todo.append(((unresolved, repeated, tried if repeated else 0), row))
     todo.sort(key=lambda t: t[0])
     if skipped:
-        print(f"Ricerche senza esito già effettuate: {skipped}. Per ripeterle usa --covers update.")
+        print(f"Ricerche già effettuate e ancora valide: {skipped}.")
     return [row for _, row in todo[:limit]]
-
-
-def remaining(job: Record, entries: list[Entry], valid: set[str], records: Records) -> Iterator[Entry]:
-    """Riprende le chiavi di job ancora presenti in entries, nell'ordine originario.
-
-    Salta immagini valide e assenze già confermate nel lotto. Gli errori e le voci
-    rinviate restano in coda. Richiede un lotto con data di inizio valida.
-    """
-    by_key = {row[0]: row for row in entries}
-    for token in job.get("tokens", []):
-        if token in valid or token not in by_key:
-            continue
-        record = records.get(token, {})
-        if record.get("status") == "missing" and record.get("tried", 0) >= job["started"]:
-            continue
-        yield by_key[token]
 
 
 def show_status(
@@ -89,7 +75,6 @@ def show_status(
     counts: Mapping[Album, int],
     records: Records,
     valid: set[str],
-    job: Record,
 ) -> None:
     """Mostra la copertura di entries e le pause del lotto in folder senza scrivere o usare la rete."""
 
@@ -113,18 +98,13 @@ def show_status(
         f"Da cercare: {sum(states.values()) - errors - missing - deferred} · errori: {errors} · "
         f"rinviate: {deferred} · senza immagine: {missing}"
     )
-    if "started" in job:
-        todo = len(list(remaining(job, entries, valid, records)))
-        label = str(job.get("mode", "")).replace("top:", "Top ")
-        if job.get("artist"):
-            label += " · " + job["artist"]
-        print(f"Ultimo lotto ({label}): {todo} da completare su {len(job.get('tokens', []))}.")
+    print(catalog.describe(folder))
     for service, until in cache.pauses_in_effect(folder).items():
         print(f"{service} · ripresa tra {duration(until - time.time())}")
 
 
 def count_albums(
-    events: EventRows, aliases: Mapping[str, str], artist_filter: str | None
+    events: EventRows, aliases: Mapping[str, str], artist_filter: str | None, members=None
 ) -> Counter[Album]:
     """Conta gli eventi per artista e titolo esatti dopo aver applicato gli alias.
 
@@ -133,9 +113,14 @@ def count_albums(
     """
     counts: Counter[Album] = Counter()
     for _, values in events:
-        _, _, _, _, artist, album = values
+        _, _, _, track, artist, album = values
         if isinstance(artist, str) and artist and isinstance(album, str) and album:
-            counts[aliases.get(artist, artist), album] += 1
+            pair = aliases.get(artist, artist), album
+            counts[pair] += 1
+            if members is not None and isinstance(track, str):
+                titles = members.setdefault(pair, set())
+                if not version(track, "") and (key := title_key(track)):
+                    titles.add(key)
     return filter_albums(counts, aliases, artist_filter)
 
 
@@ -172,22 +157,17 @@ def sync(
     limit: int | None = None,
     client: Lookup | None = None,
     aliases: Mapping[str, str] | None = None,
-    commons: bool = False,
+    api: bool = False,
     standalone: bool = False,
-    wikidata: bool = False,
 ) -> None:
-    """Aggiorna le miniature in folder o mostra lo stato del catalogo esistente.
+    """Usa il catalogo locale per i lotti. Solo api abilita la ricerca online.
 
-    events contiene le righe convalidate. mode può essere quick, top:N, all, update,
-    retry, resume o status. artist_filter e aliases selezionano gli artisti prima
-    della Top. limit si applica al numero di ricerche residue. client permette prove
-    locali. commons abilita la fonte aggiuntiva, wikidata cambia l'identificazione
-    solo per questo avvio. standalone modifica le istruzioni dopo Ctrl+C.
-
-    Scrive indice, immagini ed elenco dei mancanti, tranne in modalità status.
-    Solleva ValueError per riprese senza lotto, ImportError o RuntimeError senza
-    supporto WebP e OSError se il salvataggio fallisce.
+    Lo stato è di sola lettura. Ogni avvio ricalcola la selezione attuale.
     """
+    if mode not in ("quick", "all", "status", "retry", "update") and not (
+        mode.startswith("top:") and mode[4:].isdecimal() and int(mode[4:]) > 0
+    ):
+        raise ValueError(f"Selezione sconosciuta: {mode}")
     if mode != "status":
         from PIL import features
 
@@ -197,29 +177,23 @@ def sync(
         sys.stdout.reconfigure(errors="replace")
     folder = folder.resolve()
     aliases = aliases or {}
-    catalog = count_albums(events, aliases, None)
+    members = {} if mode != "status" else None
+    all_counts = count_albums(events, aliases, None, members)
     if mode != "status":
         maintenance.prepare(folder)
-    job_path = folder / "cache" / "job.json"
-    job = cache.read_map(job_path)
-    if mode == "resume":
-        if not isinstance(job.get("tokens"), list) or not isinstance(job.get("started"), (int, float)):
-            raise ValueError("Nessun lotto salvato. Avvia prima --covers top 500 oppure --covers all.")
-        artist_filter = job.get("artist")
-        commons = bool(job.get("commons"))
-    counts = filter_albums(catalog, aliases, artist_filter)
+    counts = filter_albums(all_counts, aliases, artist_filter)
     if not counts:
         print("Nessun album corrispondente. Controlla il nome dell’artista.")
         return
     records = cache.read_records(folder)
     valid = {token for token, f in paths.available(folder, records).items() if images.cached(f)}
     entries = ordered_entries(counts, aliases, valid)
-    albums = [(title, artist) for artist, title in catalog]
+    albums = [(title, artist) for artist, title in all_counts]
     tokens = {(title, artist): token for token, artist, title in entries}
     local = {tokens[albums[i]] for i, _ in images.personal_images(folder / "local", albums, aliases)
              if albums[i] in tokens}
     if mode == "status":
-        show_status(folder, entries, counts, records, valid | local, job if not artist_filter else {})
+        show_status(folder, entries, counts, records, valid | local)
         return
     top = cfg.QUICK_TOP if mode == "quick" else int(mode[4:]) if mode.startswith("top:") else None
     selection = entries[:top]
@@ -228,7 +202,7 @@ def sync(
             old = records.get(token, {})
             if old.get("status") != "found":
                 records[token] = {
-                    **{k: old[k] for k in ("path", "release_type") if k in old},
+                    **{k: old[k] for k in ("path", "release_type", "release_mbid", "identified_by", "observed_titles") if k in old},
                     "artist": artist,
                     "album": album,
                     "status": "found",
@@ -237,20 +211,20 @@ def sync(
                 }
     # Le preferenze locali coprono gli album senza creare falsi esiti di download.
     valid.update(local)
-    if mode == "resume":
-        queue = list(remaining(job, entries, valid, records))
-    else:
-        queue = schedule(selection, valid, records, mode, limit, commons, wikidata)
-        if queue:
-            job = {
-                "mode": mode,
-                "artist": artist_filter,
-                "commons": commons,
-                "started": time.time(),
-                "tokens": [row[0] for row in queue],
-            }
-            cache.write_map(job_path, job)
-    process_queue(folder, queue, records, valid, client, commons, standalone, wikidata)
+    pending = [row for row in selection if row[0] not in valid]
+    if pending and client is None:
+        client = Client(cache.pauses_in_effect(folder))
+    if pending and isinstance(client, Client):
+        client.direct = Direct(folder, aliases, members, ((a, t) for _, a, t in pending))
+        client.api = api
+        if not catalog.database(folder).is_file():
+            print(catalog.describe(folder))
+            if not api:
+                pending = [r for r in pending if client.can_download(r[1], r[2], records.get(r[0], {}))]
+        if api:
+            print("API MusicBrainz abilitata per titoli assenti e fronti mancanti.")
+    queue = schedule(pending, records, mode, limit, client)
+    process_queue(folder, queue, records, valid, client, standalone)
     names = personal.ImageNames(albums, aliases)
     suggested = {(artist, title): "local/" + names.relative(i) + ".webp"
                  for i, (title, artist) in enumerate(albums)}

@@ -177,7 +177,11 @@ def build_report(data, output):
     folder = ROOT / 'data/covers'
     covers = artwork.embedded(folder, data['albums'], aliases)
     direct, choices = track_artwork(folder, data, aliases, covers)
-    references = reference_albums(data, read_catalog(folder, aliases), choices)
+    formats = read_catalog(folder, aliases, data['albums'])
+    backups = {}
+    references = reference_albums(data, formats, choices, covers=covers, backups=backups)
+    if backups:
+        data['trackBackupAlbums'] = backups
     if references:
         data['trackReferenceAlbums'] = references
         print(f"Brani con album di riferimento automatico: {len(references)}")

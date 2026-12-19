@@ -11,9 +11,7 @@ from threading import Lock
 from . import cache, paths
 from . import config as cfg
 from .cache import Entry, Record, Records, known_id
-from .downloader import Client, Lookup, Paused, Result, Service, explain_error, fetch
-from .musicbrainz import Discographies
-from .wikidata import WikidataCatalog
+from .downloader import Client, Lookup, Paused, Result, explain_error, fetch
 
 
 def duration(seconds: float) -> str:
@@ -33,20 +31,13 @@ class Batch:
         records: Records,
         valid: set[str],
         client: Lookup,
-        commons: bool,
-        wikidata: bool,
     ) -> None:
-        """Prepara fonti e pause per queue. records e valid vengono aggiornati sul posto.
-
-        Solleva ValueError se il client alternativo non supporta la ricerca Wikidata.
-        """
+        """Prepara fonti e pause per il lotto. Aggiorna records e valid sul posto."""
         self.folder = folder
         self.records = records
         self.layout = paths.Downloads(folder, records)
         self.valid = valid
         self.client = client
-        self.commons = commons
-        self.wiki: WikidataCatalog | None = None
         self.network = client if isinstance(client, Client) else None
         self.pause_lock = Lock()
         self.pending: dict[Future[Result], Entry] = {}
@@ -56,20 +47,8 @@ class Batch:
         self.total = len(queue)
         self.has_errors = False
         self.run_started = self.started = time.monotonic()
-        self.services = (client.mb, client.caa, client.wiki) if isinstance(client, Client) else ()
-        self.active: tuple[Service, ...] = self.services
-        if isinstance(client, Client):
-            unknown = [row for row in queue if not known_id(records.get(row[0], {}))]
-            if wikidata:
-                self.wiki = WikidataCatalog(folder, unknown, client.wiki)
-                self.active = (client.caa, client.wiki)
-                print(
-                    "Identificazione tramite cache e Wikidata. Nessuna richiesta a MusicBrainz.", flush=True
-                )
-            else:
-                client.catalog = Discographies(folder, unknown)
-        elif wikidata:
-            raise ValueError("La modalità Wikidata richiede il client di rete.")
+        self.services = (client.mb, client.caa) if isinstance(client, Client) else ()
+        self.active = self.services if not self.network or self.network.api else (self.network.caa,)
         for service in self.services:
             service.persist = self.persist_pauses
             if service in self.active and service.resume_at > time.time():
@@ -109,7 +88,7 @@ class Batch:
         if previous_path:
             record["path"] = previous_path
         if result.error is not None:
-            if isinstance(result.error, Paused) and not result.mbid:
+            if isinstance(result.error, Paused) and not (result.mbid or record.get("release_mbid")):
                 return
             record["status"] = "error"
             record["reason"], transient = explain_error(result.error)
@@ -123,9 +102,8 @@ class Batch:
             record["status"] = "found"
             record.setdefault("source", "Cover Art Archive")
             self.saved += 1
-        elif self.wiki:
+        elif "reason" in result.metadata:
             record["status"] = "deferred"
-            record.setdefault("reason", "fronte del gruppo assente, restano le singole edizioni")
         else:
             record["status"] = "missing"
         self.records[token] = record
@@ -141,7 +119,7 @@ class Batch:
         self.has_errors |= record["status"] == "error"
         label = "Salvata" if record["status"] == "found" else cache.status_text(record)
         print(
-            f"Esaminate {n}/{self.total} · salvate nel lotto {self.saved} · "
+            f"Esaminate {n}/{self.total} · salvate {self.saved} · "
             f"{record['artist']} — {record['album']} · {label}",
             flush=True,
         )
@@ -172,9 +150,10 @@ class Batch:
                     break
                 token, artist, album = row
                 previous = self.records.get(token, {})
-                if self.network and not self.wiki and self.network.mb.paused and not known_id(previous):
+                if (self.network and self.network.api and self.network.mb.paused
+                        and not self.network.can_download(artist, album, previous)):
                     continue
-                future = pool.submit(fetch, self.client, artist, album, previous, self.wiki, self.commons)
+                future = pool.submit(fetch, self.client, artist, album, previous)
                 self.pending[future] = row
             if not self.pending:
                 return
@@ -210,26 +189,18 @@ class Batch:
                     continue
                 self.finish(row, result, cfg.MAX_PASSES)
 
-    def summary(self, queue: list[Entry], interrupted: bool, standalone: bool) -> None:
-        """Mostra copertine salvate, chiamate e comando per riprendere la selezione iniziale."""
+    def summary(self, queue: list[Entry], interrupted: bool) -> None:
+        """Mostra copertine salvate, chiamate e indicazioni per continuare."""
         left = sum(token not in self.valid for token, _, _ in queue)
-        print(f"Nuove copertine: {self.saved}. Ancora senza immagine nel lotto: {left}.")
+        print(f"Nuove copertine: {self.saved}. Ancora senza immagine tra quelle richieste: {left}.")
         if self.network:
-            catalog = self.wiki or self.network.catalog
             requests = " · ".join(f"{s.name} {s.requests}" for s in self.services if s.requests)
-            print(
-                f"Risposte dal catalogo locale: {catalog.hits if catalog else 0}. Richieste: {requests or '0'}."
-            )
-        if self.wiki:
+            print(f"Richieste di rete: {requests or '0'}.")
             deferred = sum(self.records.get(token, {}).get("status") == "deferred" for token, _, _ in queue)
-            print(f"Rinviate alla ricerca ordinaria: {deferred}.")
             if deferred:
-                print(
-                    "Quando MusicBrainz risponde, usa python run_pipeline.py --covers resume --covers-only"
-                )
+                print(f"Rinviate: {deferred}. Dettagli in data/covers/missing_covers.csv")
         if left and (interrupted or any(s.paused for s in self.active)):
-            flags = (" --wikidata" if self.wiki else "") + (" --covers-only" if standalone else "")
-            print("Progressi salvati. Per continuare: python run_pipeline.py --covers resume" + flags)
+            print("Progressi salvati. Per continuare, ripeti lo stesso comando.")
 
 
 def process_queue(
@@ -238,22 +209,20 @@ def process_queue(
     records: Records,
     valid: set[str],
     client: Lookup | None,
-    commons: bool = False,
     standalone: bool = False,
-    wikidata: bool = False,
 ) -> None:
     """Esegue queue in folder, aggiornando records e valid con le fonti scelte.
 
-    Con client=None ripristina le pause dal disco. standalone determina il messaggio
-    dopo Ctrl+C. I file vengono consolidati anche all'interruzione. Propaga OSError.
+    standalone regola il messaggio dopo Ctrl+C. I file vengono consolidati
+    anche all'interruzione. Propaga OSError.
     """
     if not queue:
         cache.checkpoint(folder, records)
-        print("Nessuna nuova ricerca necessaria per questo lotto.")
+        print("Nessuna nuova ricerca da eseguire per questa selezione.")
         return
     if client is None:
-        client = Client(cache.pauses_in_effect(folder))
-    batch = Batch(folder, queue, records, valid, client, commons, wikidata)
+        raise ValueError("Client assente per un lotto non vuoto")
+    batch = Batch(folder, queue, records, valid, client)
     action = "termina il download" if standalone else "passa alla dashboard"
     print(f"Copertine da cercare: {len(queue)}. Ctrl+C salva i progressi e {action}.", flush=True)
     interrupted = False
@@ -264,8 +233,9 @@ def process_queue(
                 if not batch.retry or not batch.network or batch.network.caa.paused:
                     break
                 rows, batch.retry = batch.retry, []
-                if not wikidata and batch.network.mb.paused:
-                    rows = [r for r in rows if known_id(records.get(r[0], {}))]
+                if batch.network.api and batch.network.mb.paused:
+                    rows = [r for r in rows if known_id(records.get(r[0], {})) or
+                            batch.network.can_download(r[1], r[2], records.get(r[0], {}))]
                 if not rows:
                     break
                 print(f"Passaggio {attempt} · {len(rows)} errori temporanei da riprovare.", flush=True)
@@ -277,4 +247,4 @@ def process_queue(
             batch.checkpoint()
             for service in batch.services:
                 service.persist = None
-    batch.summary(queue, interrupted, standalone)
+    batch.summary(queue, interrupted)

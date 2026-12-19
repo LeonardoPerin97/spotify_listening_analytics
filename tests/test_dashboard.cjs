@@ -119,7 +119,13 @@ check('Copertina di From Zero solo per il brano dei Linkin Park', () => {
   assert.equal(trackCover(2, 0), 0);
   delete DATA.covers[2];
   assert.equal(trackCover(0, 0), 0);
+  DATA.trackBackupAlbums = {0:2};
+  assert.equal(trackCover(0, 0), 0);
+  delete DATA.covers[0];
+  DATA.covers[2] = 'album';
   delete DATA.trackCoverAlbums;
+  assert.equal(trackCover(0, 0), 2);
+  delete DATA.trackBackupAlbums;
   [DATA.tracks, DATA.albums, DATA.covers] = old;
 });
 check('Album stabile, filtro temporale, immagine mancante e preferenze', () => {

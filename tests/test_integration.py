@@ -144,6 +144,25 @@ class Integration(unittest.TestCase):
         catalog.unlink()
         self.assertIn('Generazione da', self.execute())
 
+    def test_sqlite_snapshot_refreshes_report_offline(self):
+        self.audio.write_text(json.dumps([event()]))
+        self.execute()
+        path = self.root / 'data/covers/cache/catalog.sqlite3'
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE metadata (snapshot, sha256, groups_count)")
+            db.execute("INSERT INTO metadata VALUES ('v1', 'aaa', 0)")
+            db.execute("CREATE TABLE release_groups (artist, title, kind, mbid)")
+        db.close()
+        self.assertIn('Generazione da', self.execute())
+        self.assertIn('Dashboard aggiornata', self.execute())
+        with sqlite3.connect(path) as db:
+            db.execute("UPDATE metadata SET sha256='bbb'")
+        db.close()
+        self.assertIn('Generazione da', self.execute())
+        path.unlink()
+        self.assertIn('Generazione da', self.execute())
+
     def test_cached_format_alone_refreshes_report(self):
         from spotify_analytics.covers.cache import key, checkpoint
         self.audio.write_text(json.dumps([event()]))
